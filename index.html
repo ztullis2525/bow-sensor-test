@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bow sensor test</title>
+<meta name="description" content="Test page for a phone mounted on a training bow: live aim, cant, hold steadiness and release detection from the phone's motion sensors.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#14170f;--panel:#1f2418;--line:#3a4230;--ink:#eef0e6;--dim:#a8ae98;--hot:#ff6b1a;--ok:#9bd16a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+header{padding:16px 16px 8px;max-width:720px;margin:auto}
+h1{font:800 34px/1.05 Archivo,system-ui,sans-serif;font-stretch:112%;margin:0 0 6px}
+header p{margin:0;color:var(--dim);font-size:15px}
+main{max-width:720px;margin:auto;padding:8px 16px 40px;display:grid;gap:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Archivo,system-ui,sans-serif;min-height:48px;padding:0 18px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.go{background:var(--hot);border-color:var(--hot);color:#1a0d00}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#status{padding:10px 14px;border-radius:10px;background:var(--panel);color:var(--dim);font-size:15px}
+#status.ok{color:var(--ok)}#status.bad{color:var(--hot)}
+.scope{position:relative;aspect-ratio:1;width:100%;max-width:520px;margin:auto;border-radius:50%;background:radial-gradient(circle,#2b3321 0 18%,#232a1b 18% 36%,#1d2317 36% 54%,#181d13 54% 72%,#14180f 72%);border:3px solid var(--line);overflow:hidden}
+.scope::before,.scope::after{content:"";position:absolute;background:var(--line)}
+.scope::before{left:50%;top:0;bottom:0;width:2px;margin-left:-1px}
+.scope::after{top:50%;left:0;right:0;height:2px;margin-top:-1px}
+.dot{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px;border-radius:50%;background:var(--hot);box-shadow:0 0 0 4px rgba(255,107,26,.3);z-index:1}
+.hit{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;border:3px solid #fff;z-index:2}
+.scope small{position:absolute;bottom:10px;left:0;right:0;text-align:center;color:var(--dim);font-size:13px;z-index:3}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--panel);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font:800 28px/1.1 Archivo,system-ui,sans-serif;font-stretch:112%;font-variant-numeric:tabular-nums}
+.stat span{color:var(--dim);font-size:13px}
+canvas{width:100%;height:120px;display:block;background:var(--panel);border-radius:10px}
+label{display:grid;gap:4px;color:var(--dim);font-size:14px}
+input[type=range]{width:100%;height:36px;accent-color:var(--hot)}
+h2{font:800 20px/1.1 Archivo,system-ui,sans-serif;margin:8px 0 0}
+ol{margin:0;padding-left:22px}
+ol li{padding:4px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+details{background:var(--panel);border-radius:10px;padding:10px 14px;color:var(--dim);font-size:15px}
+summary{cursor:pointer;color:var(--ink);font-weight:600}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bow sensor test</h1>
+  <p>Mount your phone on the bow, tap Start, aim, then draw and release. This checks whether the phone can see your aim and your shot.</p>
+</header>
+<main>
+  <div class="row">
+    <button id="start" class="go">Start sensors</button>
+    <button id="zero">Zero aim here</button>
+    <button id="full">Full screen</button>
+  </div>
+  <div id="status">Sensors off. Tap Start.</div>
+
+  <div class="scope" id="scope"><div class="dot" id="dot"></div><small>Each ring = 1° of aim</small></div>
+
+  <div class="stats">
+    <div class="stat"><b id="sAim">–</b><span>Aim (left/right, up/down)</span></div>
+    <div class="stat"><b id="sCant">–</b><span>Bow cant (tilt)</span></div>
+    <div class="stat"><b id="sHold">–</b><span>Hold wobble, last 2 s</span></div>
+    <div class="stat"><b id="sJolt">–</b><span>Jolt now (m/s²)</span></div>
+    <div class="stat"><b id="sPeak">–</b><span>Biggest jolt seen</span></div>
+    <div class="stat"><b id="sRate">–</b><span>Sensor rate (Hz)</span></div>
+  </div>
+
+  <canvas id="graph"></canvas>
+  <label><span>Shot trigger: jolt above <b id="thVal">30</b> m/s²</span>
+    <input type="range" id="th" min="5" max="120" step="1" value="30">
+  </label>
+
+  <h2>Shots detected</h2>
+  <ol id="shots"><li>None yet. Draw and release.</li></ol>
+  <div class="row"><button id="clear">Clear shots</button></div>
+
+  <details><summary>What to look for</summary>
+    <p>1. Aim the bow at a spot, tap <b>Zero aim here</b>. Move left, right, up and down: the orange dot should follow smoothly.</p>
+    <p>2. Hold on target for a few seconds: <b>Hold wobble</b> shows how steady you are.</p>
+    <p>3. Draw and let down slowly (no release): no shot should be logged. If one is, move the trigger slider up.</p>
+    <p>4. Release: one shot should be logged, with a white mark where you were aiming. If nothing logs, move the slider down. Note the <b>Biggest jolt seen</b> number after a release and tell Claude.</p>
+  </details>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const D = Math.PI / 180;
+const st = {on:false, heading:null, pitch:null, cant:0, zeroH:0, zeroP:0, zeroC:0, peak:0, th:30, shots:[], lastShot:0, n:0, t0:0};
+const hist = [];   // {t, h, p}
+const jolts = [];  // last ~4 s of jolt values for graph
+
+function setStatus(msg, cls){ const s=$('status'); s.textContent=msg; s.className=cls||''; }
+function wrap(a){ return ((a + 540) % 360) - 180; }
+
+// Direction the back of the phone points, from W3C alpha/beta/gamma.
+function onOrient(e){
+  if (e.alpha == null) return;
+  const a=e.alpha*D, b=e.beta*D, g=e.gamma*D;
+  const ca=Math.cos(a), sa=Math.sin(a), cb=Math.cos(b), sb=Math.sin(b), cg=Math.cos(g), sg=Math.sin(g);
+  const dx = -(ca*sg + sa*sb*cg), dy = -(sa*sg - ca*sb*cg), dz = -(cb*cg);
+  st.heading = Math.atan2(dx, dy) / D;
+  st.pitch = Math.asin(Math.max(-1, Math.min(1, dz))) / D;
+  hist.push({t:performance.now(), h:st.heading, p:st.pitch});
+  while (hist.length && hist[0].t < performance.now() - 3000) hist.shift();
+}
+
+function onMotion(e){
+  st.n++;
+  const g = e.accelerationIncludingGravity;
+  if (g && g.x != null) st.cant = Math.atan2(g.x, g.y) / D;
+  let j;
+  const a = e.acceleration;
+  if (a && a.x != null) j = Math.hypot(a.x, a.y, a.z);
+  else if (g && g.x != null) j = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
+  if (j == null) return;
+  const now = performance.now();
+  jolts.push({t:now, j});
+  while (jolts.length && jolts[0].t < now - 4000) jolts.shift();
+  if (j > st.peak) st.peak = j;
+  $('sJolt').textContent = j.toFixed(1);
+  if (j > st.th && now - st.lastShot > 1200) shot(now, j);
+}
+
+function aimAt(t){ // aim sample just before time t (before the release jolt moved the phone)
+  for (let i = hist.length - 1; i >= 0; i--) if (hist[i].t <= t) return hist[i];
+  return hist[0];
+}
+
+function shot(now, j){
+  st.lastShot = now;
+  const s = aimAt(now - 80);
+  if (!s) return;
+  const x = wrap(s.h - st.zeroH), y = s.p - st.zeroP;
+  st.shots.push({x, y, j});
+  drawShots();
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+
+function drawShots(){
+  document.querySelectorAll('.hit').forEach(h => h.remove());
+  const list = $('shots');
+  if (!st.shots.length){ list.innerHTML = '<li>None yet. Draw and release.</li>'; return; }
+  list.innerHTML = st.shots.map((s,i) => `<li>Shot ${i+1}: ${dir(s.x,'right','left')}, ${dir(s.y,'high','low')} · jolt ${s.j.toFixed(0)} m/s²</li>`).join('');
+  st.shots.forEach(s => { const h=document.createElement('div'); h.className='hit'; place(h, s.x, s.y); $('scope').appendChild(h); });
+}
+function dir(v, pos, neg){ return Math.abs(v) < 0.05 ? 'dead on' : `${Math.abs(v).toFixed(2)}° ${v>0?pos:neg}`; }
+
+const RANGE = 5; // degrees from centre to edge of scope (5 rings)
+function place(el, x, y){
+  const cx = Math.max(-1, Math.min(1, x / RANGE)), cy = Math.max(-1, Math.min(1, y / RANGE));
+  el.style.left = (50 + cx*50) + '%';
+  el.style.top = (50 - cy*50) + '%';
+}
+
+function wobble(){
+  const now = performance.now(), w = hist.filter(s => s.t > now - 2000);
+  if (w.length < 5) return null;
+  const mh = w.reduce((a,s)=>a+s.h,0)/w.length, mp = w.reduce((a,s)=>a+s.p,0)/w.length;
+  return Math.sqrt(w.reduce((a,s)=>a + wrap(s.h-mh)**2 + (s.p-mp)**2, 0) / w.length);
+}
+
+const cv = $('graph'), cx = cv.getContext('2d');
+function graph(){
+  const w = cv.clientWidth, h = cv.clientHeight, r = devicePixelRatio || 1;
+  if (cv.width !== w*r){ cv.width = w*r; cv.height = h*r; }
+  cx.setTransform(r,0,0,r,0,0); cx.clearRect(0,0,w,h);
+  const max = Math.max(st.th*1.5, 20), now = performance.now();
+  const ty = h - st.th/max*h;
+  cx.strokeStyle = '#ff6b1a'; cx.setLineDash([6,6]); cx.beginPath(); cx.moveTo(0,ty); cx.lineTo(w,ty); cx.stroke(); cx.setLineDash([]);
+  cx.strokeStyle = '#eef0e6'; cx.lineWidth = 2; cx.beginPath();
+  jolts.forEach((p,i) => { const X = w - (now-p.t)/4000*w, Y = h - Math.min(p.j,max)/max*h; i ? cx.lineTo(X,Y) : cx.moveTo(X,Y); });
+  cx.stroke();
+}
+
+function tick(){
+  if (st.heading != null){
+    const x = wrap(st.heading - st.zeroH), y = st.pitch - st.zeroP;
+    place($('dot'), x, y);
+    $('sAim').textContent = `${x>=0?'R':'L'}${Math.abs(x).toFixed(1)}° ${y>=0?'U':'D'}${Math.abs(y).toFixed(1)}°`;
+    const w = wobble(); $('sHold').textContent = w == null ? '–' : w.toFixed(2) + '°';
+  }
+  $('sCant').textContent = st.on ? `${wrap(st.cant - st.zeroC).toFixed(1)}°` : '–';
+  $('sPeak').textContent = st.peak ? st.peak.toFixed(0) : '–';
+  const el = (performance.now() - st.t0) / 1000;
+  if (st.on && el > 1) $('sRate').textContent = Math.round(st.n / el);
+  graph();
+  requestAnimationFrame(tick);
+}
+
+async function start(){
+  if (st.on) return;
+  // Ask where the browser supports asking; if it says no, still listen and let the data check below report.
+  for (const E of [window.DeviceMotionEvent, window.DeviceOrientationEvent])
+    try { if (E && typeof E.requestPermission === 'function') await E.requestPermission(); } catch(_){}
+  if (!window.DeviceMotionEvent){ setStatus('This browser has no motion sensors. Open this page in Chrome on your phone.', 'bad'); return; }
+  addEventListener('deviceorientation', onOrient);
+  addEventListener('devicemotion', onMotion);
+  st.on = true; st.t0 = performance.now(); st.n = 0;
+  setStatus('Waiting for sensor data…');
+  try { await navigator.wakeLock?.request('screen'); } catch(_){}
+  setTimeout(() => {
+    if (!st.n) setStatus('No sensor data arriving. This page must be opened over https in Chrome, not inside another app.', 'bad');
+    else if (st.heading == null) setStatus('Jolt sensor works, but no aim data. Your phone may lack a gyroscope.', 'bad');
+    else setStatus('Sensors working. Aim at a spot and tap "Zero aim here".', 'ok');
+  }, 1500);
+  $('start').textContent = 'Sensors on';
+}
+
+$('start').addEventListener('click', start);
+$('zero').addEventListener('click', () => { if (st.heading == null) return; st.zeroH = st.heading; st.zeroP = st.pitch; st.zeroC = st.cant; hist.length = 0; setStatus('Zeroed. Now aim, hold, draw and release.', 'ok'); });
+$('full').addEventListener('click', () => { document.documentElement.requestFullscreen?.().catch(()=>{}); });
+$('clear').addEventListener('click', () => { st.shots = []; st.peak = 0; drawShots(); });
+$('th').addEventListener('input', e => { st.th = +e.target.value; $('thVal').textContent = st.th; });
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
