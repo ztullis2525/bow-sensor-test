@@ -1,74 +1,100 @@
 // Foam 3D targets. Each animal is a set of rounded shapes blended together; the same maths
 // draws the target and decides exactly where an arrow hits it.
 import * as THREE from './vendor/three.min.js';
+import { SHAPES } from './models.js';
+import { rng, smooth } from './core.js';
 
 const C = c => new THREE.Color(c);
-// shape: {a,b: ends, ra,rb: radii, w: thickness side to side (1 = round), k: blend, c: colour, thin: drawn separately}
-const S = (a, b, ra, rb, c, o = {}) => ({ a, b, ra, rb, w: 1, k: 0.05, c: C(c), ...o });
-const flip = v => [v[0], v[1], -v[2]];
-const both = (a, b, ...rest) => [S(a, b, ...rest), S(flip(a), flip(b), ...rest)];
+// shape: {a,b: ends, ra,rb: radii, w: thickness side to side (1 = round), k: blend, c: colour}
 
-function quad(o) {
-  const { H, L, rc, rr, neck, na, head, hr, leg, body, dark = body, belly = body, face = body, w = 0.68, tail = 0.12 } = o;
-  const cx = L * 0.3, cy = H - rc, rx = -L * 0.36, ry = H * (o.rump ?? 0.98) - rr;
-  const n0 = [L * 0.4, H - rc * 0.75, 0], n1 = [n0[0] + neck * Math.cos(na), n0[1] + neck * Math.sin(na), 0];
-  const ha = o.ha ?? -0.45, nose = [n1[0] + head * Math.cos(ha), n1[1] + head * Math.sin(ha), 0];
-  const lz = rc * 0.42;
-  const s = [
-    S([cx, cy, 0], [rx, ry, 0], rc, rr, body, { w }),
-    S([cx * 0.7, cy - rc * 0.25, 0], [rx * 0.6, ry - rr * 0.2, 0], rc * 0.82, rr * 0.8, belly, { w }),
-    S(n0, n1, rc * 0.62, hr * 1.05, o.neckC ?? body, { w: 0.8, k: 0.09 }),
-    S(n1, nose, hr, hr * 0.5, face, { k: 0.03 }),
-    ...both([cx + rc * 0.1, cy - rc * 0.3, lz], [cx, H * 0.33, lz], leg * 2, leg * 1.1, body),
-    ...both([cx, H * 0.33, lz], [cx + 0.01, leg, lz], leg, leg * 0.9, dark, { k: 0.02 }),
-    ...both([rx, ry - rr * 0.1, lz], [rx - L * 0.09, H * 0.38, lz], leg * 2.8, leg * 1.2, body),
-    ...both([rx - L * 0.09, H * 0.38, lz], [rx - L * 0.04, leg, lz], leg * 1.05, leg * 0.9, dark, { k: 0.02 }),
-    S([rx - rr * 0.85, ry + rr * 0.3, 0], [rx - rr * 0.95 - tail * 0.4, ry + rr * 0.3 - tail, 0], leg * 0.9, leg * 0.7, o.tailC ?? body, { k: 0.02 }),
-    ...both([n1[0] - hr * 0.3, n1[1] + hr * 0.6, hr * 0.6], [n1[0] - hr * 0.8, n1[1] + hr * (o.ear ?? 1.7), hr * 1.3], hr * 0.3, hr * 0.16, dark, { k: 0.015 }),
-  ];
-  const t = 0.42, ex = n1[0] + (nose[0] - n1[0]) * t, ey = n1[1] + (nose[1] - n1[1]) * t + hr * 0.3, er = Math.max(0.011, hr * 0.13), hz = hr * 0.7;
-  s.push(S([nose[0] - hr * 0.1, nose[1] + hr * 0.12, 0], [nose[0] + hr * 0.12, nose[1] + hr * 0.02, 0], hr * 0.42, hr * 0.34, '#1a1513', { k: 0.012 }));
-  return { shapes: s, eyes: [[ex, ey, hz, er], [ex, ey, -hz, er]], n1, nose, hr, vital: { x: cx * 0.86, y: cy - rc * 0.12, r12: Math.max(0.02, rc * 0.13), r10: rc * 0.37, r8: rc * 0.66 } };
-}
-const horn = (pts, r0, r1, c) => [1, -1].flatMap(m => pts.slice(1).map((p, i) => {
-  const t = i / (pts.length - 1), t2 = (i + 1) / (pts.length - 1), q = pts[i];
-  return S([q[0], q[1], q[2] * m], [p[0], p[1], p[2] * m], r0 + (r1 - r0) * t, r0 + (r1 - r0) * t2, c, { thin: true });
-}));
-function antlers(a, scale, tines, c) {
-  const [x, y] = [a.n1[0] - a.hr * 0.2, a.n1[1] + a.hr * 0.7], q = (dx, dy, z) => [x + dx * scale, y + dy * scale, z * scale];
-  const main = [q(0, 0, 0.05), q(-0.12, 0.18, 0.16), q(-0.12, 0.42, 0.26), q(0.05, 0.62, 0.24)];
-  const out = horn(main, 0.018 * scale + 0.004, 0.009, c);
-  const roots = [q(-0.05, 0.08, 0.1), q(-0.12, 0.25, 0.19), q(-0.12, 0.42, 0.26), q(-0.05, 0.5, 0.25)];
-  roots.slice(0, tines).forEach((r, i) => out.push(...horn([r, [r[0] + (0.2 - i * 0.03) * scale, r[1] + 0.17 * scale, r[2] * 1.05]], 0.012 * scale + 0.003, 0.006, c)));
-  return out;
-}
+// ---------- paint ----------
+// Every target is painted from the side, in the same inches as its shape. g draws in inches with y up.
+const poly = (g, c, pts, close = true) => { g.beginPath(); const n = pts.length; if (close) { const m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; g.moveTo(...m(pts[n - 1], pts[0])); pts.forEach((p, i) => g.quadraticCurveTo(...p, ...m(p, pts[(i + 1) % n]))); } else { g.moveTo(...pts[0]); for (let i = 1; i < n - 1; i++) g.quadraticCurveTo(...pts[i], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2); g.lineTo(...pts[n - 1]); } if (c) { g.fillStyle = c; g.fill(); } };
+const dab = (g, c, x, y, rx, ry = rx, a = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 7); g.fill(); };
+const soft = (g, c, x, y, r, ry = r, a = 0, o = 1) => { g.save(); g.globalAlpha = o; g.translate(x, y); g.rotate(a); g.scale(1, ry / r); const q = g.createRadialGradient(0, 0, 0, 0, 0, r), k = new THREE.Color(c), v = o => `rgba(${k.convertLinearToSRGB().toArray().map(t => Math.round(t * 255)).join()},${o})`; const full = v(1); q.addColorStop(0, full); q.addColorStop(0.45, full.replace(/,1\)$/, ',.85)')); q.addColorStop(1, full.replace(/,1\)$/, ',0)')); g.fillStyle = q; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.restore(); };
+const line = (g, c, w, pts) => { poly(g, null, pts, false); g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.stroke(); };
+const eye = (g, x, y, r, ring) => { if (ring) { soft(g, ring, x, y, r * 2.9); dab(g, ring, x, y, r * 1.9); } dab(g, '#0a0806', x, y, r * 1.25, r, -0.2); };
+const specks = (g, c, n, x0, y0, x1, y1, r, a, seed = 1, ok) => { const q = rng(seed); for (let i = 0; i < n; i++) { const x = x0 + (x1 - x0) * q(), y = y0 + (y1 - y0) * q(); if (!ok || ok(x, y)) dab(g, c, x, y, r * (0.8 + q() * 0.6), r * 0.45, a + (q() - 0.5) * 0.4); } };
 
-const DEF = {
-  whitetail() { const q = quad({ H: 1.0, L: 1.1, rc: 0.21, rr: 0.18, neck: 0.36, na: 1.0, head: 0.2, hr: 0.075, leg: 0.03, body: '#947351', belly: '#b39a78', dark: '#6f573d', tailC: '#e9dfcc' }); q.shapes.push(...antlers(q, 0.98, 4, '#d9c49a')); return q; },
-  elk() { const q = quad({ H: 1.5, L: 1.7, rc: 0.34, rr: 0.29, neck: 0.55, na: 0.85, head: 0.32, hr: 0.11, leg: 0.045, body: '#ab8f66', neckC: '#5b3d25', face: '#5b3d25', dark: '#4c3421', tailC: '#e2d2ac' }); q.shapes.push(...antlers(q, 1.45, 4, '#cdb58a')); return q; },
-  bear() { return quad({ H: 0.95, L: 1.25, rc: 0.31, rr: 0.31, neck: 0.22, na: 0.25, head: 0.2, hr: 0.14, leg: 0.065, body: '#3d3530', face: '#7a5f47', dark: '#2f2925', w: 0.8, tail: 0.04, ear: 1.15 }); },
-  boar() { const q = quad({ H: 0.8, L: 1.1, rc: 0.27, rr: 0.22, neck: 0.16, na: -0.1, head: 0.3, hr: 0.14, leg: 0.035, body: '#5d5047', dark: '#40372f', w: 0.68, rump: 0.92, ear: 1.4 }); q.shapes.push(...horn([[q.nose[0] - 0.05, q.nose[1], 0.05], [q.nose[0], q.nose[1] + 0.07, 0.08]], 0.012, 0.005, '#efe6cf')); return q; },
-  bighorn() { const q = quad({ H: 0.98, L: 1.15, rc: 0.24, rr: 0.21, neck: 0.3, na: 0.85, head: 0.2, hr: 0.085, leg: 0.034, body: '#8b6b4b', belly: '#a98a68', dark: '#5f4731', tailC: '#efe8da' }); const [x, y] = [q.n1[0], q.n1[1] + 0.06]; q.shapes.push(...horn([[x, y, 0.05], [x - 0.1, y + 0.09, 0.1], [x - 0.22, y + 0.03, 0.16], [x - 0.24, y - 0.1, 0.19], [x - 0.13, y - 0.18, 0.2], [x - 0.02, y - 0.13, 0.21]], 0.045, 0.015, '#c2a878')); return q; },
-  bison() { const q = quad({ H: 1.65, L: 2.0, rc: 0.47, rr: 0.33, neck: 0.3, na: -0.25, head: 0.34, hr: 0.2, leg: 0.055, ha: -1.1, body: '#6e4a2c', neckC: '#38261a', face: '#2c1e15', dark: '#38261a', w: 0.62, rump: 0.84, ear: 0.9 }); q.shapes.push(S([0.5, 1.4, 0], [0.1, 1.35, 0], 0.32, 0.26, '#4a3120', { w: 0.6, k: 0.12 }), ...horn([[q.n1[0], q.n1[1] + 0.12, 0.17], [q.n1[0], q.n1[1] + 0.17, 0.3], [q.n1[0], q.n1[1] + 0.32, 0.32]], 0.035, 0.012, '#d8ccb0')); return q; },
-  coyote() { return quad({ H: 0.62, L: 0.8, rc: 0.135, rr: 0.11, neck: 0.18, na: 0.7, head: 0.17, hr: 0.06, leg: 0.021, body: '#a18a6a', belly: '#c4b294', dark: '#7d6748', tail: 0.32, ear: 2.2 }); },
-  turkey() {
-    const b = '#3c2c22', s = [
-      S([0.08, 0.5, 0], [-0.18, 0.46, 0], 0.17, 0.13, b, { w: 0.85 }), S([-0.22, 0.48, 0], [-0.58, 0.36, 0], 0.09, 0.07, '#7b4f2c', { w: 0.8 }),
-      S([0.18, 0.58, 0], [0.27, 0.86, 0], 0.07, 0.032, '#5b4038', { k: 0.05 }), S([0.27, 0.86, 0], [0.36, 0.87, 0], 0.042, 0.014, '#b8433a', { k: 0.01 }),
-      ...both([0.0, 0.4, 0.06], [-0.02, 0.02, 0.07], 0.04, 0.016, '#b06a4a', { k: 0.02 }), ...both([-0.02, 0.02, 0.07], [0.08, 0.015, 0.08], 0.016, 0.013, '#b06a4a', { k: 0.01 })];
-    return { shapes: s, vital: { x: 0.02, y: 0.52, r12: 0.02, r10: 0.05, r8: 0.09 } };
-  },
-  bigfoot() {
-    const b = '#4d3626', s = [
-      S([0.02, 1.55, 0], [-0.03, 1.05, 0], 0.27, 0.21, b, { w: 1.15, k: 0.1 }), S([0.08, 1.93, 0], [0.12, 1.83, 0], 0.14, 0.13, b, { k: 0.08 }), S([0.17, 1.88, 0], [0.2, 1.82, 0], 0.07, 0.07, '#8a6a50', { k: 0.03 }),
-      S([0.05, 1.62, 0.28], [0.3, 1.2, 0.36], 0.1, 0.08, b), S([0.3, 1.2, 0.36], [0.58, 1.05, 0.33], 0.075, 0.06, b),
-      S([0.0, 1.62, -0.28], [-0.24, 1.2, -0.36], 0.1, 0.08, b), S([-0.24, 1.2, -0.36], [-0.3, 0.82, -0.33], 0.075, 0.06, b),
-      S([0, 0.95, 0.13], [0.2, 0.52, 0.14], 0.16, 0.11, b, { k: 0.08 }), S([0.2, 0.52, 0.14], [0.1, 0.07, 0.14], 0.1, 0.07, b), S([0.08, 0.06, 0.14], [0.3, 0.05, 0.14], 0.07, 0.05, '#3a291d'),
-      S([0, 0.95, -0.13], [-0.16, 0.5, -0.14], 0.16, 0.11, b, { k: 0.08 }), S([-0.16, 0.5, -0.14], [-0.4, 0.12, -0.14], 0.1, 0.07, b), S([-0.42, 0.08, -0.14], [-0.24, 0.05, -0.14], 0.07, 0.05, '#3a291d')];
-    return { shapes: s, vital: { x: 0.02, y: 1.5, r12: 0.034, r10: 0.095, r8: 0.17 } };
-  },
+// w: thickness side to side; sx: stretch for pictures taken at an angle; floor: [from x, to x, foot height] for feet that sit
+// higher in the picture; seam: the replaceable core; v: scoring rings [x, y, 12, 10, 8]; fur: [stroke length, slope, how deep]
+const T = {
+  whitetail: { name: 'Whitetail buck', muscle: [20.6, 6.4], w: 0.7, sx: 1.15, floor: [[-9, 5.2, 3.2], [5.2, 12, 2.4]], c: { body: '#a08360', hoof: '#26221f' }, horn: ['#d8cba6', '#f0e8d2'], fur: [1.3, -0.25, 0.42],
+    seam: [[11.6, 27.6], [14, 28.6], [18, 27.6], [22, 24.8], [22.4, 22], [19, 19.6], [15, 19.4], [12.2, 21.6]], v: [16.4, 23.5, 0.85, 2.3, 4.1],
+    paint(g) { soft(g, '#c7ad84', 9, 30, 12, 2.6); soft(g, '#836240', 14, 18.4, 9, 1.6); soft(g, '#e8e2d6', 1, 25.5, 1.4, 3); poly(g, '#efe9de', [[32.6, 36], [33.8, 33], [32.6, 28.5], [30.4, 26.5], [31.6, 31]]); soft(g, '#ece6da', 32, 35.4, 1.7, 0.9); eye(g, 30.6, 40.2, 0.62, '#f1efe9'); poly(g, '#eee9e0', [[33.6, 40.4], [35.4, 38.6], [35.2, 35], [33, 35.2], [33, 38]]); line(g, '#17120f', 0.75, [[35, 39.4], [34, 37.6], [34.3, 35.4]]); soft(g, '#efe9de', 36, 35.7, 1.4, 0.6); poly(g, '#14100e', [[36.4, 38.6], [38.4, 38.4], [38.5, 36.8], [37, 36.6]]); line(g, '#2a1f17', 0.18, [[34.4, 36.3], [36, 36.4], [37.6, 36.2]]); soft(g, '#f0e9dd', 26, 42.2, 1.6, 0.6, -0.8); line(g, '#4d3722', 0.16, [[27.6, 42.9], [30, 42.6], [33, 42.4]]); } },
+  elk: { name: 'Woodland elk', muscle: [21, 6], w: 0.68, c: { body: '#a98a60', neck: '#4b3126', leg: '#5a3a28', hoof: '#20201f' }, horn: ['#55504c', '#7d7872'], fur: [1.1, -0.35, 0.65],
+    seam: [[12, 23.6], [14.4, 24], [18.5, 22.6], [21.4, 20.2], [20.6, 18.6], [16.6, 16.9], [13.4, 16.5], [11.8, 18.2], [11.6, 21]], v: [16.6, 19.9, 0.8, 1.7, 3],
+    paint(g) { soft(g, '#5c3d24', 0.6, 21, 2.2, 6); soft(g, '#8b6a42', 14, 15, 9, 1.8); poly(g, '#4b3126', [[21.4, 29], [22.4, 24], [24.4, 17.4], [27, 14], [36, 12], [46, 22], [44, 34], [30, 33]]); line(g, '#2a1a12', 0.22, [[21.5, 27.8], [22.6, 23], [24.3, 17.4], [26.4, 16.2]]); soft(g, '#2f1d15', 30, 18.6, 7, 2, 0.5); soft(g, '#8f5535', 35, 26.7, 1.5, 0.8); eye(g, 35.2, 26.5, 0.34, null); dab(g, '#120c0a', 40.2, 27.4, 0.7, 0.45, -0.4); line(g, '#1a100c', 0.2, [[41, 25.6], [39, 25.8], [37.6, 25.2]]); line(g, '#2b1b14', 0.16, [[30.8, 28.2], [30.9, 25], [33.6, 24.9], [33.7, 28.4]]); soft(g, '#a5663c', 27.9, 28.2, 1.2, 0.5, -0.8); } },
+  bigelk: { name: 'Standing bull elk', muscle: [43.5, 12], w: 0.68, c: { body: '#8a5a3a', neck: '#54463f', face: '#8d786c', leg: '#5b5049', hoof: '#1d1a18' }, horn: ['#5a4433', '#f2ebdc', 0.86], fur: [2.4, -0.35, 0.9], cell: 0.019,
+    seam: [[27.6, 44], [29, 46], [33.5, 45.8], [41, 43], [45.6, 39.6], [45, 35], [39, 30.5], [33.4, 30.2], [30.4, 35]], v: [37.4, 36.6, 1.3, 3.1, 6],
+    paint(g) { soft(g, '#c48a5c', 46, 34, 7, 6); soft(g, '#6d4426', 20, 32, 16, 5); soft(g, '#5d3a22', 6, 34, 5, 11); poly(g, '#54463f', [[44.6, 54], [46.6, 48], [50.6, 40], [53, 33], [54, 27], [64, 26], [82, 42], [70, 46], [66, 58], [58, 62]]); soft(g, '#3f342f', 58, 38, 7, 5, 0.6); soft(g, '#c9a889', 73, 52, 5, 2.4, -0.35); soft(g, '#d8c5b6', 77, 49.4, 4, 1.8, -0.4); soft(g, '#b0673c', 71.4, 53.7, 1.9); eye(g, 71.6, 53.6, 0.7, null); dab(g, '#17110e', 81, 48.8, 1.1, 0.8, -0.4); line(g, '#2c1f18', 0.35, [[80.6, 46.9], [77.5, 47.6], [75, 47.3]]); for (let i = 0; i < 9; i++) line(g, i % 2 ? '#8b7a70' : '#2b231f', 0.5, [[55 + i * 1.3, 38 + i * 1.1], [55.8 + i * 1.3, 34 + i * 1.1], [55 + i * 1.5, 31 + i * 1.3]]); } },
+  bear: { name: 'Black bear', muscle: [22, 7], w: 0.75, sx: 1.26, floor: [[-9, 14, 1]], c: { body: '#3d3732', muzzle: '#b59d66' }, fur: [1.9, -0.7, 1.4],
+    seam: [[11.4, 21], [13, 24.4], [16.4, 24.8], [19.6, 21.6], [20, 17.6], [17.6, 15.2], [14.4, 15.4], [12, 17.6]], v: [16.4, 18.6, 0.85, 2, 3.5],
+    paint(g) { soft(g, '#1b1815', 14, 14, 10, 2); soft(g, '#3b352f', 14, 26.6, 13, 1.6); soft(g, '#c8b074', 35.6, 27.6, 2.4, 1.5); dab(g, '#0c0a09', 37.6, 29, 1.1, 0.9); line(g, '#231b12', 0.2, [[37.4, 27.4], [35.8, 26.9], [34.4, 27.2]]); eye(g, 33.3, 30, 0.36, '#4b433b'); soft(g, '#12100e', 27.4, 31.2, 0.9, 1.1); } },
+  boar: { name: 'Razorback boar', muscle: [23.6, 7], w: 0.62, c: { body: '#454d50', nose: '#23282a', hoof: '#17191a' }, horn: ['#efe9dd', '#fbf7ee'], fur: [1.2, -0.45, 1.1],
+    seam: [[8.2, 18.4], [10, 20.3], [16, 20.4], [22, 19.2], [25.4, 16], [25, 13.4], [21, 11], [14, 10.5], [11, 12], [8.5, 14.8]], v: [18.4, 14.6, 0.85, 1.9, 3.5],
+    paint(g) { soft(g, '#3f4749', 14, 22.4, 11, 1.2); soft(g, '#1d2122', 16, 9, 9, 1.4); eye(g, 36.6, 16.9, 0.36, '#1a1d1e'); soft(g, '#191c1d', 30.6, 19.6, 0.9, 1.5, 0.3); line(g, '#141718', 0.25, [[42.6, 12.2], [40, 12.1], [37.6, 12.4]]); poly(g, '#efe9dd', [[38.8, 14.6], [39.6, 13.8], [40.4, 14.4], [40, 13.2], [40.6, 12.1], [39.6, 12.4], [38.7, 12.8], [39.2, 13.5]]); } },
+  bighorn: { name: 'Bighorn ram', muscle: [21.6, 8.4], w: 0.7, scale: 1.15, base: 3.6, floor: [[18, 40, 3.9], [-9, 18, 4]], c: { body: '#9a7f5c', leg: '#957a58', muzzle: '#e3dcc2', hoof: '#2a2420' }, horn: ['#d8c795', '#e6d8a9'], ribs: true, fur: [1.2, -0.6, 1.1],
+    seam: [[12.6, 28], [14.6, 29.5], [19, 28.8], [23, 26.8], [24, 25], [22.6, 22.4], [19, 21], [15.6, 21.2], [13.6, 23.4]], v: [18.6, 24.6, 0.85, 1.9, 3.2],
+    paint(g) { soft(g, '#4d3c32', 17, 19, 10, 1.8); soft(g, '#4f3b2d', 28, 23, 2.4, 3); soft(g, '#5a4433', 8, 20.4, 3, 2); soft(g, '#b18a5c', 12, 31.4, 11, 1.4); poly(g, '#efeadf', [[1, 28], [3.4, 29], [3, 25], [3.4, 21.4], [1, 21]]); soft(g, '#7b5a40', 29, 38, 3.4, 2, -0.6); soft(g, '#e6dfc6', 32.2, 35, 1.9, 1.5); dab(g, '#15110f', 33, 35.9, 0.9, 0.35, -0.2); line(g, '#2c221b', 0.16, [[33, 35.6], [32.7, 34.6], [31.4, 34.4]]); eye(g, 26.9, 39.3, 0.44, '#d9d2a4'); dab(g, '#3a2c22', 21, 12.4, 0.7, 0.8); dab(g, '#3a2c22', 23, 14, 0.4, 0.6); line(g, '#4d3826', 0.18, [[25.4, 40.8], [28, 40.8], [31, 40.2]]); } },
+  bison: { name: 'Buffalo', muscle: [55, 11], w: 0.6, floor: [[-9, 22, 2.8]], c: { body: '#66483b', cape: '#b48453', head: '#5a3b30', leg: '#5a3c2e', hoof: '#15110f' }, horn: ['#2a2522', '#4a433d'], fur: [2.6, -0.7, 0.5], cell: 0.02,
+    seam: [[26, 51], [32, 53.4], [44, 53.6], [48.6, 48], [48.2, 34], [44, 27.4], [34, 26.6], [27, 31]], v: [42, 38.5, 1.4, 3.4, 6.5],
+    paint(g) { line(g, '#a8733a', 3, [[6, 50], [16, 54.4], [28, 57.6], [38, 61]]); soft(g, '#7a5545', 32, 46, 14, 8); poly(g, '#bd8a54', [[44, 70], [48.6, 58], [50, 46], [47.6, 34], [48, 24], [58, 22], [64, 28], [76, 32], [80, 44], [82, 58], [70, 70]]); soft(g, '#a87440', 66, 36, 9, 6); line(g, '#4e352a', 0.4, [[45.4, 64], [49.2, 56], [49.9, 46], [47.6, 34], [47.6, 25]]); poly(g, '#5a3b30', [[78, 54], [77, 42], [74, 32], [62, 28.6], [60, 20], [84, 14], [102, 24], [102, 54]]); for (let i = 0; i < 17; i++) line(g, i % 2 ? '#6a4a3c' : '#1f1512', 0.7, [[62 + i * 1.35, 30 - Math.max(0, i - 11) * 0.9], [62.6 + i * 1.35, 25.6 - Math.max(0, i - 9) * 0.9], [62.2 + i * 1.4, 22]]); poly(g, '#5a3b30', [[49, 24], [54, 22.6], [59, 23.4], [60, 14], [50, 12]]); soft(g, '#7a5a34', 92.4, 36, 1.8, 1.4); eye(g, 92.4, 36, 0.7, null); soft(g, '#0f0b0a', 95.3, 25.4, 1.6, 1.2); } },
+  coyote: { name: 'Snarling coyote', w: 0.75, sx: 1.4, floor: [[-9, 8, 2.1]], c: { body: '#c39371' }, fur: [0.8, -0.7, 0.8], cell: 0.0072,
+    seam: [[5.6, 12.4], [6.6, 14], [8.8, 14.1], [10.6, 12.6], [10.8, 10.6], [9.4, 9], [7.4, 9.2], [6, 10.6]], v: [8.6, 11.5, 0.79, 1.4, 2.2],
+    paint(g) { soft(g, '#d2a27c', 8, 8.6, 5, 0.9); soft(g, '#cf9f7a', 16, 10, 2.6, 1.8); soft(g, '#8d5f3f', 4.4, 7, 2, 2); specks(g, '#16110f', 26, 5.4, 11.6, 10.4, 15, 0.2, 0.9, 3); specks(g, '#16110f', 34, 9.6, 14.2, 14.4, 16.2, 0.24, 0.5, 5); specks(g, '#16110f', 20, 2.6, 10, 4.6, 14, 0.24, 1, 7); specks(g, '#16110f', 14, 10.8, 10.4, 12.6, 14.4, 0.2, 0.9, 9); specks(g, '#16110f', 8, 0.4, 8, 2.2, 9.6, 0.24, 1.2, 11); specks(g, '#16110f', 22, 14.4, 11.6, 17.8, 13.8, 0.17, 1.2, 13); specks(g, '#16110f', 7, 14.2, 9.9, 15.2, 10.9, 0.15, -0.6, 15); eye(g, 14.85, 10.4, 0.17, '#e3c56a'); eye(g, 17.05, 10.3, 0.17, '#e3c56a'); dab(g, '#0b0908', 15.95, 8.75, 0.62, 0.5); dab(g, '#5a1f1c', 15.9, 7.9, 0.55, 0.28); for (let i = 0; i < 6; i++) dab(g, '#f5f0e2', 15.5 + i * 0.17, 8.05 - (i % 5 ? 0 : 0.1), 0.06, 0.16); } },
+  turkey: { name: 'Alert turkey', w: 0.85, sx: 1.12, c: { body: '#8a766d', red: '#c22a34', blue: '#c3dbe2', stump: '#7f716a' }, horn: ['#191513', '#191513'], fur: [0.9, -0.5, 0.6], cell: 0.0072,
+    seam: [[6, 17.4], [7, 20.6], [9.6, 21.2], [12.2, 19.8], [13, 17], [11.8, 14], [9.4, 13.4], [7, 14.6]], v: [10.2, 17.3, 0.79, 1.6, 2.9],
+    paint(g) { poly(g, '#6d3a30', [[6, 20], [9, 21], [12.6, 19], [14.4, 13.4], [11.6, 12.2], [8, 13.6], [6, 16.6]]); soft(g, '#8d7168', 10.6, 19.4, 2.6, 1.8); for (let i = 0; i < 26; i++) { const a = Math.floor(i / 7), b = i % 7; dab(g, '#17110f', 7.4 + a * 1.35 + b * 0.36, 20.4 - b * 1 + a * 0.3, 0.17, 0.4, 0.35); } for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) dab(g, '#f0ebe4', 5.5 + r * 0.34 + i * 0.34, 17.6 - i * 0.72 - r * 0.12, 0.11, 0.26, 0.25); specks(g, '#17110f', 16, 9, 20.6, 15, 23, 0.22, 1.3, 4); specks(g, '#17110f', 10, 12.6, 14.4, 15, 20, 0.22, 0.9, 6); soft(g, '#1b1613', 0.8, 13.6, 1, 0.8); soft(g, '#a89890', 18, 19, 3, 3.4); soft(g, '#c22a34', 20.4, 25, 0.9, 1.6); line(g, '#1a1513', 0.14, [[21, 22.6], [20.2, 18], [18.6, 14.6]]); eye(g, 21.8, 28.85, 0.2, null); for (let r = 0; r < 8; r++) for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(13.4 + i * 1.05 + (r % 2) * 0.5, 14.4 + r * 1.15, 0.55, Math.PI * 1.1, Math.PI * 1.95); g.strokeStyle = 'rgba(40,28,24,.3)'; g.lineWidth = 0.1; g.stroke(); } } },
+  antelope: { name: 'Pronghorn', muscle: [22, 7], w: 0.68, sx: 1.16, floor: [[-9, 14, 2.6]], c: { body: '#a0714f', hoof: '#1a1614' }, horn: ['#2a2523', '#4a423e'], fur: [0.9, -0.3, 0.4],
+    seam: [[8.6, 27.4], [10, 29], [16, 28.9], [20, 27.4], [22, 24], [20.6, 21], [17, 20.4], [13, 20.5], [10.4, 22.2], [9, 25]], v: [17.4, 23.8, 0.82, 1.8, 3.1],
+    paint(g) { soft(g, '#8b5536', 22, 22, 3, 4); poly(g, '#eceae8', [[8.6, 24.6], [12, 24.3], [19, 24.3], [19.8, 22], [18.8, 18], [10, 18], [9.4, 21]]); poly(g, '#eceae8', [[0, 30], [2, 28.6], [1.2, 25], [0, 24]]); poly(g, '#eceae8', [[29.7, 32], [30.8, 30.4], [34, 29.6], [32.4, 27.4], [30, 29]]); poly(g, '#eceae8', [[27.6, 28.6], [28.6, 26], [31, 24.6], [29, 23], [27.4, 25]]); poly(g, '#eceae8', [[25, 24], [26.6, 22.6], [28.4, 22], [26, 17.6], [23, 17.6], [26, 20.4]]); poly(g, '#eceae8', [[32.8, 34.6], [35.4, 33.6], [39, 31.4], [37.6, 29.6], [33.6, 31], [32.6, 33]]); eye(g, 32.5, 36.4, 0.5, '#f1efec'); line(g, '#1a1310', 0.9, [[30.4, 37], [30, 35], [30.6, 33.2]]); line(g, '#1f1714', 0.7, [[37.4, 35.8], [39, 33.6], [40, 32]]); dab(g, '#0f0c0b', 39.7, 31.8, 0.9, 0.7); line(g, '#4a2c1d', 0.18, [[30.6, 38.2], [33, 37.2], [37, 37.4]]); dab(g, '#1a1310', 33.4, 31.4, 0.6, 0.4); } },
+  goat: { name: 'Mountain goat', muscle: [33, 10.5], w: 0.66, c: { body: '#dcdad6', hoof: '#1b1a1a' }, horn: ['#2a2928', '#45433f'], fur: [2.3, -0.5, 0.8], cell: 0.014,
+    seam: [[21.4, 34], [23.6, 35.3], [29, 34], [34.5, 31.5], [36.8, 28.4], [35.6, 25], [32, 21], [27.4, 20], [25, 21.4], [22.6, 28]], v: [30.6, 26.6, 0.95, 2.2, 4.1],
+    paint(g) { soft(g, '#a9a19b', 20, 18, 12, 3); soft(g, '#b3aca6', 10, 14, 5, 6); soft(g, '#b3aca6', 32, 14, 6, 6); soft(g, '#f1f0ee', 58, 32, 5, 3, -0.8); eye(g, 56.4, 34.4, 0.55, '#8d8883'); dab(g, '#0f0e0e', 62.4, 28.9, 0.8, 0.7); line(g, '#4b4643', 0.22, [[62.6, 27.4], [60.6, 27.2], [59, 27.8]]); soft(g, '#8f8780', 55, 28, 1.6, 2); } },
+  raptor: { name: 'Velociraptor', w: 0.72, floor: [[27, 37, 4.4]], tail: 1.58, c: { body: '#777c5c', claw: '#232220' }, fur: [0.9, 1.2, 0.6], cell: 0.0155,
+    seam: [[46.4, 35.6], [48, 38.4], [51.6, 39.4], [55, 37.6], [55.2, 34.4], [52.4, 32], [49, 32]], v: [51, 35.6, 0.9, 1.9, 3.2],
+    paint(g) { soft(g, '#a3a684', 40, 27.4, 16, 3, 0.12); soft(g, '#5e6447', 46, 38, 10, 3, 0.4); for (const [x, y, h, a] of [[3, 38, 2, 0.3], [7, 39.4, 2.2, 0.2], [11, 39, 2.4, 0.2], [15, 37.6, 2.8, 0.2], [18.6, 36.8, 3.2, 0.15], [22.4, 35.6, 3.8, 0.1], [26.8, 34, 4.4, 0.05], [31.6, 32.8, 5.2, 0], [37, 32.4, 5, 0.1], [43.6, 33.6, 5.4, 0.5], [47.6, 38, 4.4, 0.35], [52.4, 39.6, 4.6, 0.3]]) dab(g, '#23241f', x, y, 0.32 * h, 0.72 * h, a); poly(g, '#d99a22', [[61, 46], [64, 44.8], [70, 43.6], [66, 39.6], [59.6, 40]]); poly(g, '#c07a20', [[59, 50], [62, 47], [60.4, 41], [58.4, 43]]); for (let i = 0; i < 4; i++) line(g, '#23211c', 0.7, [[60 + i * 1.2, 48.4 - i * 0.8], [60.6 + i, 45 - i * 0.5], [59.4 + i * 1.1, 41.4]]); poly(g, '#23211c', [[64.4, 50], [67, 52.6], [73, 51.4], [74, 49.2], [66, 48.6]]); line(g, '#e09b1f', 1.1, [[66, 50], [69, 50.8], [72.4, 50]]); eye(g, 68.4, 52, 0.55, '#d7a92c'); dab(g, '#171512', 76.8, 50.6, 1.2, 0.7); dab(g, '#3a1d1a', 73.8, 47.8, 4, 0.6, 0.04); for (let i = 0; i < 14; i++) poly(g, '#f3efe2', [[70.2 + i * 0.58, 48.4], [70.75 + i * 0.58, 48.4], [70.5 + i * 0.58, 47]]); } },
+  bigfoot: { name: 'Sasquatch', w: 1, c: { hair: '#84502f', face: '#a56d49' }, fur: [2.6, -1.3, 1.6], cell: 0.016,
+    seam: null, cuts: [[[-17, 56.4], [-6, 56.6], [2, 56], [6, 55.6], [11, 56.8], [17, 56.8]], [[-17, 44], [-13, 44.6], [-10, 43.6]], [[-8, 27], [-2, 24.6], [2, 27.4], [6, 32.6], [11, 33]]], v: [3.4, 46.6, 0.9, 1.9, 3.8],
+    paint(g) { soft(g, '#4c2b22', 0, 63, 14, 5); soft(g, '#94562d', 3, 45, 9, 6); soft(g, '#5b3220', 1, 32, 9, 5); soft(g, '#4c2b22', 2, 72, 3, 7); poly(g, '#b0764e', [[3, 71.6], [6, 73], [8.6, 70], [8.8, 66], [8, 61], [5.4, 60.4], [3, 62], [2.4, 67]]); for (let i = 0; i < 6; i++) line(g, '#7e4d31', 0.2, [[3.2, 69.4 + i * 0.55], [5.6, 69.9 + i * 0.55], [8.2, 69.4 + i * 0.55]]); line(g, '#4a2a1c', 0.6, [[3, 67.5], [5, 66.9], [5.8, 66.6]]); line(g, '#4a2a1c', 0.6, [[8.6, 67.5], [6.8, 66.9], [6, 66.6]]); eye(g, 4.4, 66.8, 0.28, '#7a4a30'); eye(g, 7.4, 66.8, 0.28, '#7a4a30'); dab(g, '#3b2118', 5.4, 64.2, 0.3); dab(g, '#3b2118', 6.4, 64.2, 0.3); line(g, '#4a241a', 0.5, [[4.2, 62], [5.9, 62.4], [7.6, 61.9]]); for (let i = 0; i < 5; i++) dab(g, '#e6d8b8', 4.8 + i * 0.5, 62.3, 0.16, 0.24); soft(g, '#5f3826', 5.8, 59, 3, 1.6); soft(g, '#9a6547', -8.6, 4, 3.4, 3); } },
 };
-export const NAMES = { whitetail: 'Whitetail buck', elk: 'Woodland elk', bigelk: 'Life-size bull elk', bear: 'Black bear', boar: 'Wild boar', bighorn: 'Bighorn ram', bison: 'Bison', coyote: 'Coyote', turkey: 'Turkey', bigfoot: 'Bigfoot' };
+export const NAMES = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, t.name]));
+
+// inches in the picture -> metres in the game, feet on the ground
+const IN = 0.0254;
+function place(id) {
+  const t = T[id], rows = SHAPES[id].rows, pts = rows.flatMap(r => [[r[1], r[2] - r[3]], [r[5], r[6] - r[7]]]), base = t.base ?? 0, k = IN * (t.scale ?? 1);
+  const all = rows.flatMap(r => [r[1], r[5]]), mid = (Math.min(...all) + Math.max(...all)) / 2, belly = Math.max(...pts.map(p => p[1])) * 0.45 + base * 0.5;
+  const X = x => (x < 40 && t.tail ? 40 - (40 - x) * t.tail : x), x = v => (X(v) - X(mid)) * (t.sx ?? 1) * k;
+  const y = (u, v) => { const f = t.floor?.find(f => u >= f[0] && u < f[1]); return (f && v < belly ? (v - f[2]) * (belly - base) / (belly - f[2]) : v - base) * k; };
+  return { x, y, k, back: v => { const q = v / k / (t.sx ?? 1) + X(mid); return t.tail && q < 40 ? 40 - (40 - q) / t.tail : q; }, up: v => v / k + base };
+}
+function build(id) {
+  const t = T[id], P = place(id), H = Math.max(...SHAPES[id].rows.map(r => r[2] + r[3])), col = {}; for (const c in t.c) col[c] = C(t.c[c]);
+  const shapes = SHAPES[id].rows.flatMap(([c, x1, y1, r1, z1, x2, y2, r2, z2, w, k, m]) => (m ? [1, -1] : [1]).map(s => ({
+    a: [P.x(x1), P.y(x1, y1), z1 * s * P.k], b: [P.x(x2), P.y(x2, y2), z2 * s * P.k], ra: r1 * P.k, rb: r2 * P.k, w: w ?? t.w, k: Math.max(0.003, k * 0.035 * H * P.k), c: col[c] ?? col.body })));
+  // horns and antlers: smooth curves through the traced points
+  const tubes = SHAPES[id].horns.flatMap(h => (h.every(p => !p[2]) ? [1] : [1, -1]).map(s => {
+    const cv = new THREE.CatmullRomCurve3(h.map(p => new THREE.Vector3(P.x(p[0]), P.y(99, p[1]), p[2] * s * P.k)), false, 'centripetal'), n = h.length - 1, N = n * 5;
+    return Array.from({ length: N + 1 }, (_, i) => { const u = i / N, f = u * n, j = Math.min(n - 1, Math.floor(f)), r = h[j][3] + (h[j + 1][3] - h[j][3]) * (f - j); return { p: cv.getPoint(u), r: (i === N ? 0.04 : r) * P.k, u }; });
+  }));
+  const thin = tubes.flatMap(q => q.slice(1).map((e, i) => ({ a: q[i].p.toArray(), b: e.p.toArray(), ra: q[i].r, rb: e.r, w: 1 })));
+  if (t.muscle) { const add = (x, R, cy, f) => [1, -1].forEach(s => { const q = R * f, z = (R * t.w - q * 0.7) * s; shapes.push({ a: [P.x(x), P.y(99, cy - R * 0.45), z * P.k], b: [P.x(x + R * 0.12), P.y(99, cy + R * 0.25), z * 0.9 * P.k], ra: q * P.k, rb: q * 0.8 * P.k, w: 1, k: 0.02 * H * P.k, c: col.body }); }), R = SHAPES[id].rows; add(t.muscle[0], R[2][3], (R[2][2] + R[2][6]) / 2, 0.4); add(t.muscle[1], R[0][3], (R[0][2] + R[0][6]) / 2, 0.5); }
+  const [vx, vy, r12, r10, r8] = t.v;
+  return { t, P, H, shapes, tubes, thin, vital: { x: P.x(vx), y: P.y(vx, vy), r12: Math.max(0.02, r12 * P.k), r10: r10 * P.k, r8: r8 * P.k } };
+}
+function tubeGeo(tubes, [c0, c1, from = 0.55], ribs) {
+  const pos = [], nor = [], col = [], ix = [], S = 8, A = C(c0), B = C(c1), c = new THREE.Color(), v = new THREE.Vector3(), up = new THREE.Vector3(), si = new THREE.Vector3(), d = new THREE.Vector3();
+  for (const q of tubes) {
+    const o = pos.length / 3; q.forEach((e, i) => {
+      d.copy(q[Math.min(q.length - 1, i + 1)].p).sub(q[Math.max(0, i - 1)].p).normalize(); si.set(0.31, 0.2, 0.93).cross(d).normalize(); up.copy(d).cross(si);
+      const r = e.r * (ribs ? 1 + 0.07 * (i % 2 ? 1 : -1) * (1 - e.u) : 1); c.copy(A).lerp(B, smooth(from, 1, e.u)); if (ribs && i % 2) c.multiplyScalar(0.72);
+      for (let k = 0; k < S; k++) { const a = k / S * Math.PI * 2; v.copy(si).multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)); nor.push(v.x, v.y, v.z); pos.push(e.p.x + v.x * r, e.p.y + v.y * r, e.p.z + v.z * r); col.push(c.r, c.g, c.b); if (i) { const p = o + (i - 1) * S + k, n = o + (i - 1) * S + (k + 1) % S; ix.push(p, p + S, n, n, p + S, n + S); } }
+    });
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); return g;
+}
 
 function one(s, x, y, z) {
   const w = s.w, az = s.a[2] / w, bx = s.b[0] - s.a[0], by = s.b[1] - s.a[1], bz = s.b[2] / w - az;
@@ -93,7 +119,7 @@ function meshOf(shapes, cell) {
     const R = r * (i === 2 ? s.w : 1) + 0.04; lo[i] = Math.min(lo[i], p[i] - R); hi[i] = Math.max(hi[i], p[i] + R);
   }
   const n = lo.map((l, i) => Math.ceil((hi[i] - l) / cell) + 2), [nx, ny, nz] = n, id = (i, j, k) => i + nx * (j + ny * k);
-  const f = new Float32Array(nx * ny * nz), vi = new Int32Array(f.length).fill(-1), pos = [], nor = [], col = [], idx = [];
+  const f = new Float32Array(nx * ny * nz), vi = new Int32Array(f.length).fill(-1), pos = [], nor = [], col = [], ao = [], idx = [];
   // work in blocks and skip the ones that are nowhere near the surface
   const B = 5, at = (i, j, k) => field(shapes, lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell), far = B * cell * 0.87 * 1.3 + 0.012;
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
@@ -113,6 +139,7 @@ function meshOf(shapes, cell) {
     vi[id(i, j, k)] = pos.length / 3; pos.push(x, y, z);
     const d = field(shapes, x, y, z, c.copy(shapes[0].c));
     const g = [field(shapes, x + e, y, z) - d, field(shapes, x, y + e, z) - d, field(shapes, x, y, z + e) - d], l = Math.hypot(...g) || 1;
+    const o = 0.045, q = Math.max(0, Math.min(1, field(shapes, x + g[0] / l * o, y + g[1] / l * o, z + g[2] / l * o) / (o * 0.8))); ao.push((0.4 + 0.6 * q) * (0.82 + 0.18 * g[1] / l));
     nor.push(g[0] / l, g[1] / l, g[2] / l); col.push(c.r, c.g, c.b);
   }
   const face = (a, b, c, d, flip) => flip ? idx.push(a, c, b, b, c, d) : idx.push(a, b, c, b, d, c);
@@ -124,71 +151,65 @@ function meshOf(shapes, cell) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('ao', new THREE.Float32BufferAttribute(ao, 1)); g.setIndex(idx);
   return g;
 }
 
-// Foam 3D targets are smaller than live animals. Whitetail, boar and woodland elk follow published
-// Rinehart sizes (43.5 in long, 33.5 in shoulder; 45 in long, 24 in high; 45 in long). The others are
-// scaled to match. The big elk is life size, for the long shots.
-const SIZE = { whitetail: 0.76, elk: 0.49, bigelk: 1, bear: 0.68, boar: 0.72, bighorn: 0.76, bison: 0.6, coyote: 0.85, turkey: 0.85, bigfoot: 0.9 };
-DEF.bigelk = DEF.elk;
-function resize(d, k) {
-  for (const s of d.shapes) { s.a = s.a.map(v => v * k); s.b = s.b.map(v => v * k); s.ra *= k; s.rb *= k; s.k *= k; }
-  for (const f in d.vital) d.vital[f] *= k; d.vital.r12 = Math.max(0.02, d.vital.r12);
-  d.eyes = d.eyes?.map(e => e.map(v => v * k)); return d;
+// The paint and the carving, as two pictures of the side of the target
+function skins(id, d, geo) {
+  const { t, P, H } = d, b = geo.boundingBox, x0 = P.back(b.min.x) - 0.5, x1 = P.back(b.max.x) + 0.5, y0 = P.up(b.min.y) - 0.5, y1 = P.up(b.max.y) + 0.5, W = x1 - x0, h = y1 - y0, size = 1024;
+  const make = f => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); f(g); const q = new THREE.CanvasTexture(c); q.anisotropy = 8; return q; };
+  const inches = g => g.setTransform(size / W, 0, 0, -size / h, -x0 * size / W, y1 * size / h);
+  const lines = (g, c, w) => { const s = H / 50 * w; if (t.seam) { poly(g, null, t.seam); g.strokeStyle = c; g.lineWidth = 0.24 * s; g.stroke(); } for (const q of t.cuts || []) line(g, c, 0.4 * s, q); };
+  const rings = (g, c, w) => { const [x, y, a, m, o] = t.v, X = (P.k * 1) / Math.abs(P.x(x + 1) - P.x(x)); g.strokeStyle = c; g.lineWidth = w * H / 50; for (const r of [a, m, o]) { g.beginPath(); g.ellipse(x, y, r * X, r, 0, 0, 7); g.stroke(); } };
+  const paint = make(g => { inches(g); t.paint(g);
+    lines(g, 'rgba(18,12,8,.6)', 0.6); rings(g, 'rgba(20,14,10,.24)', 0.12); });
+  const carve = make(g => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, size, size); inches(g); const R = rng(9); for (let i = 0; i < 240; i++) { const q = H * (0.03 + R() * 0.06); soft(g, R() < 0.55 ? '#5e5e5e' : '#a0a0a0', x0 + R() * W, y0 + R() * h, q * 1.8, q, -t.fur[1], 0.22); }
+    const [l0, sl, deep] = t.fur, L = l0 * 1.35, n = Math.min(15000, W * h / (L * L) * 16);
+    for (let i = 0; i < n; i++) { const x = x0 + R() * W, y = y0 + R() * h, a = Math.PI - sl * 1.3 + (R() - 0.5) * 0.5 + Math.sin(x * 0.35 + y * 0.2) * 0.22, l = L * (0.6 + R() * 0.8), X = Math.cos(a) * l, Y = Math.sin(a) * l, q = L * 0.1; g.lineCap = 'round'; g.lineWidth = L * (0.08 + R() * 0.08);
+      for (const [v, o] of [[25, 0], [232, q]]) { g.strokeStyle = `rgba(${v},${v},${v},${0.22 * deep})`; g.beginPath(); g.moveTo(x, y + o); g.quadraticCurveTo(x + X * 0.5, y + o + Y * 0.5 + l * 0.08, x + X, y + o + Y); g.stroke(); } }
+    lines(g, '#101010', 1.2); rings(g, 'rgba(30,30,30,.7)', 0.2);
+  });
+  const p = geo.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = (P.back(p.getX(i)) - x0) / W; uv[i * 2 + 1] = (P.up(p.getY(i)) - y0) / h; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return { paint, carve };
 }
-// carved foam: fine strokes along the body, lighter and darker, with a matching bump
 let grain;
-function foam() {
-  if (!grain) {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 2600; i++) { const x = Math.random() * 256, y = Math.random() * 256, l = 6 + Math.random() * 16, v = Math.random() < 0.5 ? 40 : 215; g.strokeStyle = `rgba(${v},${v},${v},.16)`; g.lineWidth = 1 + Math.random() * 1.5; for (const [X, Y] of [[0, 0], [256, 0], [0, 256]]) { g.beginPath(); g.moveTo(x - X, y - Y); g.quadraticCurveTo(x - X + l * 0.5, y - Y + 1, x - X + l, y - Y + 4); g.stroke(); } }
-    grain = new THREE.CanvasTexture(c); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.anisotropy = 4;
-  }
-  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 12, specular: '#1c1a17' });
+const getGrain = () => grain ??= (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) { const x = Math.random() * 256, y = Math.random() * 256, l = 6 + Math.random() * 16, v = Math.random() < 0.5 ? 40 : 215; g.strokeStyle = `rgba(${v},${v},${v},.16)`; g.lineWidth = 1 + Math.random() * 1.5; for (const [X, Y] of [[0, 0], [256, 0], [0, 256]]) { g.beginPath(); g.moveTo(x - X, y - Y); g.quadraticCurveTo(x - X + l * 0.5, y - Y + 1, x - X + l, y - Y + 4); g.stroke(); } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+})();
+function foam({ paint, carve }) {
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 22, specular: '#2a2622' });
   m.onBeforeCompile = s => {
-    s.uniforms.grain = { value: grain };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoam; varying vec3 vFn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoam = position; vFn = abs(normal);');
+    s.uniforms.grain = { value: getGrain() }; s.uniforms.paintMap = { value: paint }; s.uniforms.carveMap = { value: carve };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoam; varying vec3 vFn; varying vec2 vSide; attribute float ao; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoam = position; vFn = abs(normal); vSide = uv; vAo = ao;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vFoam; varying vec3 vFn; uniform sampler2D grain;
-      float foamH(){ vec3 w = vFn / (vFn.x + vFn.y + vFn.z); return texture2D(grain, vFoam.xy * 3.4).r * w.z + texture2D(grain, vFoam.xz * 3.4).r * w.y + texture2D(grain, vFoam.zy * 3.4).r * w.x; }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat fh = foamH(); diffuseColor.rgb *= 0.55 + fh * 0.9;')
+      varying vec3 vFoam; varying vec3 vFn; varying vec2 vSide; varying float vAo; uniform sampler2D grain, paintMap, carveMap;
+      float foamH(){ vec3 w = vFn / (vFn.x + vFn.y + vFn.z); return texture2D(grain, vFoam.xz * 3.4).r * w.y + texture2D(grain, vFoam.zy * 3.4).r * (w.x + w.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec4 pt = texture2D(paintMap, vSide); diffuseColor.rgb = mix(diffuseColor.rgb, pow(pt.rgb, vec3(2.2)), pt.a);
+      float fh = mix(foamH(), texture2D(carveMap, vSide).r, smoothstep(0.25, 0.6, vFn.z)); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.92) * (0.68 + 0.6 * fh) * vAo;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); float hx = dFdx(fh), hy = dFdy(fh); vec3 r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+      { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); float k = smoothstep(0.25, 0.6, vFn.z), h0 = texture2D(carveMap, vSide).r, hx = (texture2D(carveMap, vSide + dFdx(vSide)).r - h0) * k, hy = (texture2D(carveMap, vSide + dFdy(vSide)).r - h0) * k; vec3 r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         normal = normalize(abs(det) * normal - 0.006 * sign(det) * (hx * r1 + hy * r2)); }`);
   };
   return m;
 }
 
-const cache = {};
+// Only the last few targets stay in memory, so a long course does not fill up a phone.
+const cache = {}, order = [], KEEP = 4;
 export function getAnimal(id) {
+  if (order.includes(id)) order.splice(order.indexOf(id), 1); order.push(id);
   if (cache[id]) return cache[id];
-  const d = resize(DEF[id](), SIZE[id]), fat = d.shapes.filter(s => !s.thin), thin = d.shapes.filter(s => s.thin);
-  const group = new THREE.Group(), geo = meshOf(fat, id === 'bigelk' ? 0.02 : id === 'turkey' || id === 'coyote' ? 0.009 : 0.0125);
-  group.add(new THREE.Mesh(geo, foam()));
-  const eye = new THREE.MeshPhongMaterial({ color: '#0b0806', shininess: 90, specular: '#999' });
-  for (const [x, y, z, r] of d.eyes || []) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), eye); m.position.set(x, y, z); group.add(m); }
-  const Y = new THREE.Vector3(0, 1, 0), hm = thin[0] && new THREE.MeshLambertMaterial({ color: thin[0].c });
-  for (const s of thin) {
-    const a = new THREE.Vector3(...s.a), b = new THREE.Vector3(...s.b), v = b.clone().sub(a);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(s.rb, s.ra, v.length() + s.rb, 7), hm);
-    m.position.copy(a).addScaledVector(v, 0.5); m.quaternion.setFromUnitVectors(Y, v.normalize()); group.add(m);
-  }
-  const sdf = (x, y, z) => Math.min(field(fat, x, y, z), ...thin.map(s => one(s, x, y, z)));
-  // faint scoring rings pressed into both sides of the foam
-  const lm = new THREE.LineBasicMaterial({ color: '#0e0c0a', transparent: true, opacity: 0.45 });
-  for (const m of [1, -1]) for (const r of [d.vital.r12, d.vital.r10, d.vital.r8]) {
-    const pts = [];
-    for (let i = 0; i < 48; i++) {
-      const x = d.vital.x + Math.cos(i / 24 * Math.PI) * r, y = d.vital.y + Math.sin(i / 24 * Math.PI) * r;
-      let z = 0.8; for (let s = 0; s < 60 && z > 0; s++) { const q = sdf(x, y, z * m); if (q < 0.002) break; z -= q * 0.8; }
-      pts.push(new THREE.Vector3(x, y, (z + 0.003) * m));
-    }
-    group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), lm));
-  }
-  group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); geo.computeBoundingBox();
-  return cache[id] = { id, name: NAMES[id], group, geo, thin, sdf, vital: d.vital, box: geo.boundingBox };
+  while (order.length > KEEP) { const o = order.shift(); cache[o].maps.forEach(m => m.dispose()); cache[o].group.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }); delete cache[o]; }
+  const d = build(id), fat = d.shapes, { thin, tubes } = d, group = new THREE.Group(), geo = meshOf(fat, d.t.cell ?? 0.0115); geo.computeBoundingBox();
+  const skin = skins(id, d, geo); group.add(new THREE.Mesh(geo, foam(skin)));
+  if (tubes.length) group.add(new THREE.Mesh(tubeGeo(tubes, d.t.horn, d.t.ribs), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 30, specular: '#333' })));
+  const sdf = (x, y, z) => { let q = field(fat, x, y, z); for (const s of thin) q = Math.min(q, one(s, x, y, z)); return q; };
+  group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  return cache[id] = { id, name: d.t.name, maps: [skin.paint, skin.carve], group, geo, thin, sdf, vital: d.vital, box: geo.boundingBox };
 }
 
 // First point where the segment a→b (in the animal's own space) enters the foam, or null.

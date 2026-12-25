@@ -131,9 +131,10 @@ function homeScreen(g, p) {
 }
 function indoorScreen(g, p) {
   head(p, 'Indoor 3-spot', homeScreen);
-  let y = p.para('Shoot one arrow at each spot. Two in the same spot and the higher one is lost.', 50, 160, 1000) + 10;
-  for (const [id, l, sub, ends] of [['practice', 'Practice', '3 ends, no clock', 3], ['day', 'One day: 300 round', '10 ends of 3 arrows, 2 minutes per end', 10], ['full', 'Full tournament: 900', 'Three days of 10 ends each', 30]]) {
-    p.button(l, 50, y, 1000, 130, () => begin(new Indoor(id, l, ends)), { sub: sub + (best[id] ? `  ·  Best ${best[id]}` : ''), size: 38 }); y += 150;
+  let y = p.para('Shoot one arrow at each spot. Two in the same spot and the higher one is lost.', 50, 160, 1000);
+  p.text('Venue', 50, y + 48, 30, '#c9c8b8'); [[false, 'Ballroom'], [true, 'Finals stage']].forEach(([v, l], i) => p.button(l, 190 + i * 435, y, 425, 76, () => { cfg.stage = v; saveCfg(); setWorld(makeHall(v)); world.setClock('READY', '#37c24a'); p.redraw(); }, { on: !!cfg.stage === v })); y += 100;
+  for (const [id, l, sub, ends] of [['practice', 'Practice', '3 ends, no clock', 3], ['day', 'One day: 300 round', '10 ends of 3 arrows, 2 minutes per end', 10], ['full', 'Full tournament: 900', 'Three days of 10 ends. Day 3 is on the finals stage', 30]]) {
+    p.button(l, 50, y, 1000, 122, () => begin(new Indoor(id, l, ends)), { sub: sub + (best[id] ? `  ·  Best ${best[id]}` : ''), size: 38 }); y += 138;
   }
 }
 const pick = { course: 'warmup', count: 10 };
@@ -154,7 +155,7 @@ function sightPreview(g, p, tab) {
   [['Pins', pinScreen], ['Housing', housingScreen]].forEach(([l, f], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => openMenu(f), { on: tab === f, size: 28 }));
   const R = 206 / (info.peepRatio * 1.2), x = 262, y = 372; g.save(); g.beginPath(); g.arc(x, y, 212, 0, 7); g.clip();
   const sky = g.createLinearGradient(0, y - 210, 0, y + 210); sky.addColorStop(0, '#9cc7e0'); sky.addColorStop(0.55, '#d8e4d4'); sky.addColorStop(0.56, '#8c9a55'); sky.addColorStop(1, '#5e6c36'); g.fillStyle = sky; g.fillRect(x - 212, y - 212, 424, 424);
-  const f = R * 0.2 * info.lens; ['#2f8fd0', '#d8372c', '#f6cf2a'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - info.offsets[0] * R, f * (1 - i * 0.33), 0, 7); g.fill(); });
+  const f = R * 0.2 * info.lens; ['#45b1e6', '#ee3b30', '#fbe62f'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - info.offsets[0] * R, f * (1 - i * 0.33), 0, 7); g.fill(); });
   drawSight(g, x, y, R, cfg.bow, info, { bubble: true }); g.restore();
 }
 function opts(p, label, x, y, w, list, key, size = 28) {
@@ -225,7 +226,7 @@ class Indoor {
   get timed() { return this.key !== 'practice'; }
   again() { return new Indoor(this.key, this.name, this.ends); }
   summary() { return `out of ${this.ends * 30}, with ${this.xs} X${this.xs === 1 ? '' : 's'}`; }
-  start() { setWorld(makeHall()); this.phaseTo('ready', this.timed ? 20 : 6); face(); if (this.timed) sound.buzz(2); }
+  start() { setWorld(makeHall(!!cfg.stage)); this.phaseTo('ready', this.timed ? 20 : 6); face(); if (this.timed) sound.buzz(2); }
   phaseTo(p, t) { this.phase = p; this.t = t; this.sec = null; if (S.mode === 'play') this.hud(); }
   get canShoot() { return this.phase === 'shoot' && this.shots.length < 3; }
   update(dt) {
@@ -236,7 +237,7 @@ class Indoor {
     if (this.t > 0) return;
     if (this.phase === 'ready') { this.phaseTo('shoot', 120); if (this.timed) sound.buzz(1); }
     else if (this.phase === 'shoot') { if (!S.flying) { if (this.timed) sound.buzz(3); this.score(); } }
-    else { pullArrows(); this.shots = []; this.end++; if (this.end >= this.ends) return finish(this); const newDay = this.timed && this.end % 10 === 0; this.phaseTo('ready', this.timed ? newDay ? 25 : 12 : 3); if (this.timed) sound.buzz(2); }
+    else { pullArrows(); this.shots = []; this.end++; if (this.end >= this.ends) return finish(this); const newDay = this.timed && this.end % 10 === 0; if (this.end === 20 && !cfg.stage) setWorld(makeHall(true)); this.phaseTo('ready', this.timed ? newDay ? 25 : 12 : 3); if (this.timed) sound.buzz(2); }
   }
   landed(h) {
     const f = h.face, s = f ? K.scoreIndoor(f.x, f.y) : { spot: -1, score: 0, x: false }, near = f && Math.abs(f.x) < 0.23 && Math.abs(f.y) < 0.23;
@@ -346,7 +347,7 @@ function setupSample(now, acc) { // one motion reading
     const h = det.push({ t: now, acc, dir: arr(S.dir), up: arr(S.up), onTarget: true }); if (h) { s.peak = h.jolt; s.until = now + 0.2; }
   }
 }
-function setWorldIndoor() { if (world.kind !== 'indoor') { S.round = null; setWorld(makeHall()); } }
+function setWorldIndoor() { if (world.kind !== 'indoor') { S.round = null; setWorld(makeHall(!!cfg.stage)); } }
 function learned() {
   const mid = [...S.setup.jolts].sort((a, b) => a - b)[1]; cfg.jolt = Math.round(Math.max(7, Math.min(80, mid * 0.5))); det.threshold = cfg.jolt; saveCfg(); sound.good();
   openMenu((g, p) => { head(p, 'Your bow is ready'); let y = p.para(`Your releases jolt at about ${Math.round(mid)}. Arrows will fire above ${cfg.jolt}.`, 50, 190, 1000, 36) + 16; y = p.para('Center the sight housing in the peep and put the pin on the target. Keep the bubble centered so the bow is upright.', 50, y, 1000, 36) + 16; p.para('If the target drifts to one side, tap Center between arrows.', 50, y, 1000, 36); p.button('Choose an event', 50, 700, 1000, 110, () => openMenu(homeScreen), { size: 40 }); });
@@ -465,7 +466,7 @@ renderer.setAnimationLoop(ms => {
 
 // ---------- start ----------
 menu.mesh.visible = hud.mesh.visible = lens.visible = false;
-buildSight(); setWorld(makeHall()); world.setClock('READY', '#37c24a'); camera.position.copy(S.eye); camera.lookAt(...world.target); layout();
+buildSight(); setWorld(makeHall(!!cfg.stage)); world.setClock('READY', '#37c24a'); camera.position.copy(S.eye); camera.lookAt(...world.target); layout();
 let lock; const stayOn = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* screen may dim */ } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.mode !== 'home') { stayOn(); det.reset(); } });
 async function enter() {
@@ -475,4 +476,4 @@ async function enter() {
 }
 $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; const err = await startSensors(); $('msg').textContent = err; if (!err) { S.sensors = true; enter(); } };
 $('flat').onclick = () => { S.sensors = false; enter(); };
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

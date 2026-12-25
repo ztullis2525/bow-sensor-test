@@ -191,8 +191,10 @@ export const COURSES = {
   mid: { name: 'Ridge', min: 30, max: 70, slope: 16 },
   long: { name: 'Summit', min: 40, max: 100, slope: 22 },
 };
-const BIG = ['bigelk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail'];
-const ALL = ['whitetail', 'elk', 'bear', 'boar', 'bighorn', 'bison', 'coyote', 'turkey', 'bigfoot'];
+const BIG = ['bigelk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail', 'goat', 'raptor'];
+const ALL = ['whitetail', 'elk', 'bear', 'boar', 'bighorn', 'bison', 'coyote', 'turkey', 'bigfoot', 'antelope', 'goat', 'raptor'];
+// these face the shooter, so they are never set up backwards
+const FACING = ['bear', 'coyote', 'bigfoot'];
 
 export function makeCourse(id, count, seed) {
   const c = COURSES[id], R = rng(seed), out = [];
@@ -203,7 +205,7 @@ export function makeCourse(id, count, seed) {
     const animal = prev = pool[Math.floor(R() * pool.length)];
     const ang = (R() * 2 - 1) * c.slope * Math.PI / 180;
     out.push({ yards, animal, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD,
-      yaw: (R() * 2 - 1) * 0.45 + (R() < 0.5 ? Math.PI : 0), seed: Math.floor(R() * 1e6) });
+      yaw: (R() * 2 - 1) * 0.45 + (R() < 0.5 && !FACING.includes(animal) ? Math.PI : 0), seed: Math.floor(R() * 1e6) });
   }
   return out;
 }
