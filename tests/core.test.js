@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as K from '../range/core.js';
+import { SPOTS as REAL } from '../range/spots.js';
 import { HERD } from '../range/herd.js';
 import { readFileSync } from 'node:fs';
 import * as T from '../range/sight.js';
@@ -106,7 +107,7 @@ test('courses: every target and shot fits its place, at a fair distance', () => 
   for (const id in K.COURSES) for (const count of [5, 10, 25]) for (let seed = 1; seed < 40; seed++) {
     const c = K.COURSES[id], l = K.makeCourse(id, count, seed); assert.equal(l.length, count);
     l.forEach((s, i) => {
-      const spot = c.tour?.[i % c.tour.length] ?? { look: id, cast: c.cast, scenes: c.scenes ?? Object.keys(K.SCENES) }; assert.equal(s.look, spot.look); assert.ok(K.SCENES[s.scene] && s.name && s.yards >= c.min && s.yards <= c.max);
+      const spot = c.tour?.[i % c.tour.length] ?? { look: id, cast: c.cast, scenes: c.scenes ?? Object.keys(K.SCENES) }; if (c.spots) assert.ok(c.spots.includes(s.look)); else assert.equal(s.look, spot.look); assert.ok(K.SCENES[s.scene] && s.name && s.yards >= c.min && s.yards <= c.max);
       assert.ok(spot.scenes.includes(s.scene), `${id}: ${s.scene} in ${s.look}`); if (NOV(s.animal)) return;
       assert.ok(spot.cast.includes(s.animal), `${id}: ${s.animal} in ${s.look}`); if (!c.trail && i < count - 1) assert.ok(K.fair(s.animal, s.yards), `${id}: ${s.animal} at ${s.yards}`); if (i) assert.notEqual(s.animal, l[i - 1].animal); });
     assert.ok(l.at(-1).yards >= c.max * 0.8); if (c.trail) { assert.equal(l.at(-1).yards, 101); assert.equal(l[2].yards, count > 3 ? 88 : 0); }
@@ -163,8 +164,14 @@ test('target pictures can be read when the web host passes them on from another 
   assert.match(s, /Promise\.race\(\[first, wait\(6000\)\]\)/);
 });
 
+test('photographed places: pictures there, light measured, ground rising into view, shots within the lane', () => {
+  for (const c of Object.values(K.COURSES)) for (const k of c.spots ?? []) { const p = REAL[k]; for (const x of ['', '_b', '_c']) assert.equal(readFileSync(new URL(`../range/photo/${k}${x}.webp`, import.meta.url)).toString('latin1', 8, 12), 'WEBP');
+    assert.ok(p.sun[1] >= 0 && p.up[1] > 0.1 && Math.abs(Math.hypot(...p.at) - 1) < 0.01); p.lane.forEach((q, i) => i && assert.ok(q[0] > p.lane[i - 1][0] && q[1] > p.lane[i - 1][1], k));
+    let last = -99; for (let r = 1; r < p.max * K.YD; r++) { const el = Math.atan2(K.laneHeight(p, r) - 1.6, r); assert.ok(el >= last - 1e-9, `${k}: hidden ground at ${r} m`); last = el; } }
+  for (const s of K.makeCourse('real', 25, 5)) assert.ok(s.yards >= REAL[s.look].min && s.yards <= REAL[s.look].max);
+});
 test('every course has its scenery painted beforehand', () => {
-  for (const n of ['trees', 'plants', ...new Set(Object.keys(K.COURSES).flatMap(id => K.makeCourse(id, 25, 1).map(s => s.look)))]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
+  for (const n of ['trees', 'plants', ...new Set(Object.keys(K.COURSES).flatMap(id => K.makeCourse(id, 25, 1).map(s => s.look).filter(l => !REAL[l])))]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
 });
 
 test('one novelty shot for every ten targets, never more', () => {

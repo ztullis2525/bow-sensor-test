@@ -4,6 +4,7 @@
 import * as THREE from './vendor/three.min.js';
 import { groundHeight, waterLevel, rng, noise, fbm, smooth } from './core.js';
 import { getAnimal, hitAnimal, getPicture } from './animals.js';
+import { isSpot, spotReady, fetchSpot, makePhotoStation, setSharp } from './photo.js';
 
 const once = fn => { let v; return () => v ??= fn(); };
 const lam = (c, o) => new THREE.MeshLambertMaterial({ color: c, ...o });
@@ -30,7 +31,7 @@ const LOOK = {
   europe: { seed: 93.7, top: '#5689bf', low: '#dde4e2', haze: '#bfcac6', grass: '#5a7634', dry: '#7d8646', rock: '#84827a', dirt: '#73593f', tree: '#8ba070', amp: 0.28, snow: 9, line: 9, gold: 0.35, trees: [[15, 4, 11, 18], [9, 3, 9, 14], [4, 2, 9, 14], [5, 1, 8, 12], [0, 1.5, 11, 17]], grasses: [0, 1, 6], brush: [6, 5], cover: 1, woods: 1 },
 };
 const WIDE = new Set([8, 9, 11, 12, 15]);   // trees as wide as they are tall
-let gl; export const useRenderer = r => { gl = r; };
+let gl; export const useRenderer = r => { gl = r; setSharp(Math.min(8, r.capabilities.getMaxAnisotropy())); };
 
 // ---------- far mountains, clouds and sky ----------
 // Across: the half circle in front of you, mirrored behind. Up: fine near the skyline, coarse overhead.
@@ -39,7 +40,8 @@ const upAt = v => (-14 + 104 * (0.3 * v + 0.7 * v ** 4)) * Math.PI / 180;
 // If one does not arrive, it is painted on the spot instead.
 const ready = {}, asked = {};
 const fetchPicture = name => ready[name] ? Promise.resolve() : asked[name] ??= getPicture(`./scenery/${name}.webp`).then(async im => { delete asked[name]; if (!im) return; await im.decode?.().catch(() => {}); ready[name] = im; });
-export const fetchScenery = course => Promise.all(['trees', 'plants', ...(course ? [course] : [])].map(fetchPicture));
+const DRAWN = 'texas';   // what a photographed place falls back to if its pictures do not arrive
+export const fetchScenery = course => isSpot(course) ? fetchSpot(course).then(() => { const drawn = fetchScenery(DRAWN); if (!spotReady(course)) return drawn; }) : Promise.all(['trees', 'plants', ...(course ? [course] : [])].map(fetchPicture));
 const views = {};   // only the current course's picture is kept, to save the phone's memory
 function farView(course) {
   if (views[course]) return views[course];
@@ -239,10 +241,11 @@ function lake(level, tex, flip, L) {
 
 // ---------- one shooting station ----------
 export { farView };
-export const sceneryReady = look => !!ready[look];
+export const sceneryReady = look => isSpot(look) ? spotReady(look) : !!ready[look];
 export const LOOKS = Object.keys(LOOK);
-export function prepare(course) { TREES(); PLANTS(); DETAIL(); if (course) farView(course); }
+export function prepare(course) { TREES(); PLANTS(); DETAIL(); if (course && !isSpot(course)) farView(course); }
 export function makeStation(st, course) {
+  if (isSpot(st.look)) { if (spotReady(st.look)) return makePhotoStation(st); st = { ...st, look: DRAWN }; }
   const g = new THREE.Group(), look = st.look ?? course, L = LOOK[look], R = rng(st.seed), C = c => new THREE.Color(c), scene = st.scene || 'slope', tex = farView(look), flip = R() < 0.5 ? -1 : 1, water = waterLevel(st);
   const hgt = (x, z) => groundHeight(st, x, z), run = st.run;
   g.add(L.night ? new THREE.HemisphereLight('#7d9bd6', '#2a3245', 0.55) : new THREE.HemisphereLight('#cfe0f6', '#7a7550', 2.05));

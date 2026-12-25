@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
+import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
 import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
@@ -140,12 +141,12 @@ function indoorScreen(g, p) {
     p.button(l, 50, y, 1000, 122, () => begin(new Indoor(id, l, ends)), { sub: sub + (best[id] ? `  ·  Best ${best[id]}` : ''), size: 38 }); y += 138;
   }
 }
-const pick = { course: 'warmup', count: 10 };
+const pick = { course: 'real', count: 10 };
 const ahead = r => { preload(r.list[0].animal); fetchScenery(r.list[0].look); };
 function courseScreen(g, p) {
   ahead(pick.next?.id === pick.course && pick.next.count === pick.count ? pick.next : pick.next = new Course(pick.course, pick.count));   // the next round is drawn up now, so its first target is ready in time
   head(p, 'Mountain 3D course', homeScreen);
-  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 5 * 202, 130 + Math.floor(i / 5) * 112, 192, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 24 }));
+  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 6 * 168, 130 + Math.floor(i / 6) * 112, 160, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 20 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
   [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 415, 320, 76, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
   p.text('Sight', 50, 534, 30, '#c9c8b8');
@@ -210,7 +211,7 @@ function begin(r) {
   if (!r.list) { S.round = r; r.start(); return play(); }
   waiting = r; const go = () => { if (waiting !== r) return; waiting = null; S.round = r; r.start(); play(); };
   openMenu((g, p) => { head(p, 'Setting out the targets', (g, p) => { waiting = null; courseScreen(g, p); }); p.text('One moment.', 50, 240, 40, '#f4f1e6'); });
-  return Promise.all([loadTargets(r.list.map(s => s.animal)), Promise.race([fetchScenery(r.list[0].look), new Promise(q => setTimeout(q, 6000))])]).then(go).catch(e => { console.error(e); waiting = null; openMenu((g, p) => { head(p, 'That did not start', homeScreen); p.text('Check your signal, then try again.', 50, 240, 40, '#f4f1e6'); p.button('Try again', 50, 320, 1000, 110, () => begin(r.again()), { size: 38 }); }); });
+  return Promise.all([loadTargets(r.list.map(s => s.animal)), Promise.race([fetchScenery(r.list[0].look), new Promise(q => setTimeout(q, isSpot(r.list[0].look) ? 12000 : 6000))])]).then(go).catch(e => { console.error(e); waiting = null; openMenu((g, p) => { head(p, 'That did not start', homeScreen); p.text('Check your signal, then try again.', 50, 240, 40, '#f4f1e6'); p.button('Try again', 50, 320, 1000, 110, () => begin(r.again()), { size: 38 }); }); });
 }
 let waiting = null;
 function play() {
@@ -273,10 +274,10 @@ class Course {
   again() { return this.after ??= new Course(this.id, this.count); }
   get top() { return K.COURSES[this.id].top ?? 12; }
   summary() { return `out of ${this.count * this.top}, with ${this.card.filter(s => s === this.top).length} ${this.top === 11 ? 'elevens' : 'twelves'}`; }
-  start() { prepare(this.list[0].look); this.next(); (async () => { for (const s of this.list) await fetchScenery(s.look); })(); }
+  start() { prepare(this.list[0].look); this.next(); (async () => { for (const s of this.list) await (isSpot(s.look) ? download(s.look) : fetchScenery(s.look)); })(); }
   next() {
     lower();
-    setWorld(makeStation(this.st, this.id)); this.last = null; this.phase = 'shoot'; this.t = 0;
+    setWorld(makeStation(this.st, this.id)); const after = this.list[this.i + 1]; if (after && isSpot(after.look)) setTimeout(() => fetchScenery(after.look), 1200); this.last = null; this.phase = 'shoot'; this.t = 0;
     const d = V3(world.target).sub(S.eye).length() / K.YD; this.los = d; this.aimFor = K.shootExact(arr(S.eye), world.target, speed());
     this.dial = null; this.setSight();
     face(); if (S.mode === 'play') this.hud();
