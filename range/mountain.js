@@ -40,8 +40,8 @@ const upAt = v => (-14 + 104 * (0.3 * v + 0.7 * v ** 4)) * Math.PI / 180;
 // If one does not arrive, it is painted on the spot instead.
 const ready = {}, asked = {};
 const fetchPicture = name => ready[name] ? Promise.resolve() : asked[name] ??= getPicture(`./scenery/${name}.webp`).then(async im => { delete asked[name]; if (!im) return; await im.decode?.().catch(() => {}); ready[name] = im; });
-const DRAWN = 'texas';   // what a photographed place falls back to if its pictures do not arrive
-export const fetchScenery = course => isSpot(course) ? fetchSpot(course).then(() => { const drawn = fetchScenery(DRAWN); if (!spotReady(course)) return drawn; }) : Promise.all(['trees', 'plants', ...(course ? [course] : [])].map(fetchPicture));
+// drawn: the look a photographed place falls back to if its pictures do not arrive
+export const fetchScenery = (course, drawnLook) => isSpot(course) ? fetchSpot(course).then(() => { const drawn = fetchScenery(drawnLook); if (!spotReady(course)) return drawn; }) : Promise.all(['trees', 'plants', ...(course ? [course] : [])].map(fetchPicture));
 const views = {};   // only the current course's picture is kept, to save the phone's memory
 function farView(course) {
   if (views[course]) return views[course];
@@ -245,7 +245,7 @@ export const sceneryReady = look => isSpot(look) ? spotReady(look) : !!ready[loo
 export const LOOKS = Object.keys(LOOK);
 export function prepare(course) { TREES(); PLANTS(); DETAIL(); if (course && !isSpot(course)) farView(course); }
 export function makeStation(st, course) {
-  if (isSpot(st.look)) { if (spotReady(st.look)) return makePhotoStation(st); st = { ...st, look: DRAWN }; }
+  if (isSpot(st.look)) { if (spotReady(st.look)) return makePhotoStation(st); st = { ...st, look: st.drawn }; }
   const g = new THREE.Group(), look = st.look ?? course, L = LOOK[look], R = rng(st.seed), C = c => new THREE.Color(c), scene = st.scene || 'slope', tex = farView(look), flip = R() < 0.5 ? -1 : 1, water = waterLevel(st);
   const hgt = (x, z) => groundHeight(st, x, z), run = st.run;
   g.add(L.night ? new THREE.HemisphereLight('#7d9bd6', '#2a3245', 0.55) : new THREE.HemisphereLight('#cfe0f6', '#7a7550', 2.05));
