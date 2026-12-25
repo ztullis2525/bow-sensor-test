@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
-import { getAnimal, loadTargets, RINGS as FOAM_RINGS } from './animals.js';
+import { getAnimal, loadTargets, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { makeStation, prepare, useRenderer } from './mountain.js';
 import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
@@ -283,10 +283,10 @@ class Course {
   setSight() { const a = autoDial(info, this.aimFor), c = K.COURSES[this.id]; this.tip = a.tip; if (this.sight === 'auto') S.dial = a.dial; else { if (this.pins !== info.last) this.dial = null; S.dial = this.dial ??= info.n > 1 ? info.last : Math.round((c.min + c.max) / 2); this.pins = info.last; } }
   get canShoot() { return this.phase === 'shoot'; }
   turn(n) { if (this.sight === 'auto' || this.phase !== 'shoot') return; S.dial = this.dial = Math.max(info.last > 20 ? info.last : 10, Math.min(160, S.dial + n)); sound.tick(); this.hud(); }
-  update(dt) { if (this.phase !== 'score') return; this.t -= dt; if (this.t > 0) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
+  update(dt) { if (this.phase !== 'score') return; this.t -= dt; const n = this.list[this.i + 1]; if (this.t > 0 || (n && this.t > -8 && !targetReady(n.animal))) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
   landed(h) {
     const a = h.animal, s = a ? Math.min(this.top, K.scoreAnimal(world.animal.vital, a.x, a.y)) : 0;
-    this.last = { ...a, score: s, hit: !!a, why: h.steel ? 'Hit the steel. That arrow is broken.' : h.tree ? 'Hit a tree.' : h.water ? 'In the lake.' : '' }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();
+    this.last = { ...a, score: s, hit: !!a, why: h.steel ? 'Hit the steel. That arrow is broken.' : h.tree ? 'Hit a tree.' : h.water ? 'In the lake.' : '' }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => targetReady(n.animal) && getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();
   }
   hud() {
     hud.draw((g, p) => {

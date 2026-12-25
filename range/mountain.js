@@ -272,7 +272,7 @@ export function makeStation(st, course) {
   }
   if (wood) { const logs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 7, 12), rockMat('#7a6a58'), 7); for (let i = 0; i < 7; i++) { const x = (R() < 0.5 ? -1 : 1) * (5.5 + R() * 11), z = -4 - R() * run; logs.setMatrixAt(i, M.compose(V.set(x, hgt(x, z) + 0.2, z), Q.setFromEuler(F.set(Math.PI / 2, 0, R() * 1.2 - 0.6 + (Math.abs(x) > 9 ? 1 : 0))), E.set(1, 1, 1))); } logs.castShadow = logs.receiveShadow = true; logs.frustumCulled = false; g.add(logs); }
 
-  const holder = new THREE.Group(), at = [0, st.rise, -run];
+  const holder = new THREE.Group(), at = [0, st.rise - (an.sink ?? 0), -run];
   holder.add(an.group); an.group.traverse(o => { o.userData.keep = true; }); holder.position.set(...at); holder.rotation.y = st.yaw; holder.scale.x = st.left ? -1 : 1; g.add(holder);
   if (an.steel || st.animal === 'bomb') holder.rotation.y = 0;
   if (L.night) { // a rope light on the ground round the target, a warm lamp, and small markers up the lane

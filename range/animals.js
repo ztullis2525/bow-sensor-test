@@ -43,11 +43,13 @@ const NOVELTY = {
 const photos = {};
 const picture1 = (url, again = 1) => new Promise(done => { const im = new Image(); im.onload = () => done(im); im.onerror = () => again ? picture1(url, 0).then(done) : done(null); im.src = new URL(url, import.meta.url).href; });
 const fetchPhoto = id => photos[id] ??= Promise.all(['', '_n', '_g'].map(k => picture1(`./foam/${id}${k}.webp`))).then(([im, nm, gm]) => { if (im && nm && gm) Object.assign(photos[id], { im, nm, gm }); else delete photos[id]; });
-export const loadTargets = ids => Promise.all([...new Set(ids)].filter(id => HERD[id]).map(id => fetchPhoto(id)));
+// The round starts once the first few are here; the rest follow two at a time while you shoot.
+export const loadTargets = async ids => { const l = [...new Set(ids)].filter(id => HERD[id]), rest = async () => { for (let i = 3; i < l.length; i += 2) await Promise.all(l.slice(i, i + 2).map(fetchPhoto)); }; await Promise.all(l.slice(0, 3).map(fetchPhoto)); rest(); };
+export const targetReady = id => !HERD[id] || !!photos[id]?.im;
 
 // How far each point is from the edge of the cut-out, in metres (minus = on the board)
 function outline(im, w, h) {
-  const nx = 220, ny = Math.max(40, Math.min(420, Math.round(nx * h / w))), c = document.createElement('canvas'); c.width = nx; c.height = ny; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, nx, ny);
+  const nx = 320, ny = Math.max(60, Math.min(560, Math.round(nx * h / w))), c = document.createElement('canvas'); c.width = nx; c.height = ny; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, nx, ny);
   const px = g.getImageData(0, 0, nx, ny).data, dx = w / nx, dy = h / ny, dd = Math.hypot(dx, dy), far = w + h;
   const sweep = on => { const d = new Float32Array(nx * ny), get = (i, j) => i < 0 || j < 0 || i >= nx || j >= ny ? (on ? 0 : far) : d[j * nx + i]; for (let k = 0; k < d.length; k++) d[k] = px[k * 4 + 3] > 110 === on ? far : 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (d[k]) d[k] = Math.min(d[k], get(i - 1, j) + dx, get(i, j - 1) + dy, get(i - 1, j - 1) + dd, get(i + 1, j - 1) + dd); }
@@ -57,6 +59,11 @@ function outline(im, w, h) {
   return (x, y) => { const u = (x / w + 0.5) * nx - 0.5, v = (1 - y / h) * ny - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, d = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
     return d + Math.max(0, Math.abs(x) - w / 2, y - h, -y); };
 }
+// The skin of moulded foam: fine pits, the same small tile on every target (red, green: slope; blue: light and dark)
+let grainMap; const grain = () => { if (grainMap) return grainMap; const n = 256, f = new Float32Array(n * n), px = new Uint8Array(n * n * 4), at = (x, y) => f[(y & 255) * n + (x & 255)]; let r = 7; const R = () => (r = r * 16807 % 2147483647) / 2147483647;
+  for (let k = 0; k < 2600; k++) { const cx = R() * n | 0, cy = R() * n | 0, s = 1.5 + R() * 3.2, d = 0.25 + R() * 0.5; for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) f[(cy + y & 255) * n + (cx + x & 255)] -= d * Math.exp(-(x * x + y * y) / s); }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4, q = v => Math.max(0, Math.min(255, 128 + v * 90)); px[k] = q(at(x - 1, y) - at(x + 1, y)); px[k + 1] = q(at(x, y - 1) - at(x, y + 1)); px[k + 2] = q(at(x, y) * 0.9 + 0.55); px[k + 3] = 255; }
+  grainMap = new THREE.DataTexture(px, n, n); grainMap.wrapS = grainMap.wrapT = THREE.RepeatWrapping; grainMap.minFilter = THREE.LinearMipmapLinearFilter; grainMap.magFilter = THREE.LinearFilter; grainMap.generateMipmaps = true; grainMap.anisotropy = 4; grainMap.needsUpdate = true; return grainMap; };
 // The body: a front and a back swollen out from the outline. The slope of every bit of carving comes from the second picture.
 function photoTarget(id, { im, nm, gm }) {
   const t = HERD[id], h = t.h, w = h * t.w, edge = outline(im, w, h), x = (t.v[0] - 0.5) * w, y = t.v[1] * h, v = { x, y, r8: t.r, r10: t.r * 0.58, r12: t.r * 0.27 };
@@ -64,27 +71,34 @@ function photoTarget(id, { im, nm, gm }) {
   const long = Math.max(w, h), nx = gm.width - 1, ny = gm.height - 1, c = document.createElement('canvas'); c.width = nx + 1; c.height = ny + 1; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(gm, 0, 0);
   const px = g.getImageData(0, 0, nx + 1, ny + 1).data, read = (i, j, k) => px[(Math.max(0, Math.min(ny, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))) * 4 + k], fat = (i, j) => read(i, j, 1) / 255 * t.z * h, off = (i, j) => (read(i, j, 0) - 128) / 127 * t.o * h, X = i => (i / nx - 0.5) * w, Y = j => (1 - j / ny) * h;
   const blend = f => (a, b) => { const u = (a / w + 0.5) * nx, q = (1 - b / h) * ny, i = Math.floor(u), j = Math.floor(q), s = u - i, r = q - j; return (f(i, j) * (1 - s) + f(i + 1, j) * s) * (1 - r) + (f(i, j + 1) * (1 - s) + f(i + 1, j + 1) * s) * r; }, depth = blend(fat), mid = blend(off); v.z = mid(x, y) + depth(x, y);
-  const map = new THREE.Texture(im), slope = new THREE.Texture(nm); map.colorSpace = THREE.SRGBColorSpace; for (const q of [map, slope]) { q.anisotropy = 8; q.needsUpdate = true; }
-  const sheet = side => { const p = [], uv = [], ix = [], id = new Map(), at = (i, j) => { const k = j * (nx + 1) + i; if (!id.has(k)) { id.set(k, p.length / 3); let x = X(i), y = Y(j), z = fat(i, j), o = edge(x, y), ux = 0, uy = 0; if (o > -0.001) { z = 0; for (let n = 0; n < 4; n++) { const q = long / 200, gx = edge(x + q, y) - edge(x - q, y), gy = edge(x, y + q) - edge(x, y - q), l = Math.hypot(gx, gy) || 1; ux = gx / l; uy = gy / l; x -= ux * (o + long / 600); y -= uy * (o + long / 600); o = edge(x, y); if (Math.abs(o + long / 600) < long / 2500) break; } }   // the rim is pulled onto the outline, so front and back meet
-        const q = edge(x - ux * long / 200, y - uy * long / 200) < -long / 400 ? long / 260 : 0; p.push(x, y, mid(x, y) + side * z); uv.push((x - ux * q) / w + 0.5, (y - uy * q) / h); } return id.get(k); };
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (edge((X(i) + X(i + 1)) / 2, (Y(j) + Y(j + 1)) / 2) > long / 150 * 1.2) continue; const a = at(i, j), b = at(i + 1, j), d = at(i, j + 1), e = at(i + 1, j + 1); side > 0 ? ix.push(a, d, b, b, d, e) : ix.push(a, b, d, b, e, d); }
+  // the slope picture holds left-right above up-down, both in grey, so neither is blurred by the picture's colour compression: put them in red and green
+  const sc = document.createElement('canvas'); sc.width = nm.width; sc.height = nm.height / 2; const sg = sc.getContext('2d'), tint = (row, color) => { const q = document.createElement('canvas'); q.width = sc.width; q.height = sc.height; const u = q.getContext('2d'); u.drawImage(nm, 0, -row * sc.height); u.globalCompositeOperation = 'multiply'; u.fillStyle = color; u.fillRect(0, 0, q.width, q.height); return q; };
+  sg.drawImage(tint(0, '#f00'), 0, 0); sg.globalCompositeOperation = 'lighter'; sg.drawImage(tint(1, '#0f0'), 0, 0);
+  const map = new THREE.Texture(im), slope = new THREE.Texture(sc), eyes = [0, 1].map(i => { const e = t.e[i]; return e ? new THREE.Vector3((e[0] - 0.5) * w, (1 - e[1]) * h, e[2] * h) : new THREE.Vector3(9, 99, 0.01); }); map.colorSpace = THREE.SRGBColorSpace; for (const q of [map, slope]) { q.anisotropy = 8; q.needsUpdate = true; }
+  const sheet = side => { const p = [], uv = [], ix = [], three = [], id = new Map(), at = (i, j) => { const k = j * (nx + 1) + i; if (!id.has(k)) { id.set(k, p.length / 3); let x = X(i), y = Y(j), o = edge(x, y), ux = 0, uy = 0; const cell = long / 190, rim = o > -cell * 0.5;
+        if (o > -cell * 1.5) { const want = rim ? -long / 600 : -cell * 1.05, x0 = x, y0 = y; for (let n = 0; n < 5; n++) { const q = long / 200, gx = edge(x + q, y) - edge(x - q, y), gy = edge(x, y + q) - edge(x, y - q), l = Math.hypot(gx, gy); if (l < q * 0.25) break; ux = gx / l; uy = gy / l; x -= ux * (o - want); y -= uy * (o - want); o = edge(x, y); if (Math.abs(o - want) < long / 2500) break; }
+          if (!rim && (Math.abs(o - want) > cell * 0.3 || Math.hypot(x - x0, y - y0) > cell)) { x = x0; y = y0; } }   // the outer row is pulled onto the outline, so front and back meet, and the next row to an even distance inside it, so the edge is smooth from any angle
+        const z = rim ? 0 : depth(x, y), q = rim && edge(x - ux * long / 200, y - uy * long / 200) < -long / 400 ? long / 260 : 0; p.push(x, y, mid(x, y) + side * z); uv.push((x - ux * q) / w + 0.5, (y - uy * q) / h); } return id.get(k); };
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (edge((X(i) + X(i + 1)) / 2, (Y(j) + Y(j + 1)) / 2) > long / 190 * 1.2) continue; const a = at(i, j), b = at(i + 1, j), d = at(i, j + 1), e = at(i + 1, j + 1); for (const f of side > 0 ? [a, d, b, b, d, e] : [a, b, d, b, e, d]) three.push(f); while (three.length) { const f = three.splice(0, 3), on = k => (p[f[0] * 3 + k] + p[f[1] * 3 + k] + p[f[2] * 3 + k]) / 3; if (edge(on(0), on(1)) < long / 760) ix.push(...f); } }   // nothing may bridge the gap between two tines
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => i % 3 === 2 ? side : 0), 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(ix); return G; };
   const foam = side => { const m = new THREE.MeshPhongMaterial({ map, alphaTest: 0.35, alphaToCoverage: true, shininess: 14, specular: '#1c1916' });
     m.onBeforeCompile = s => {
-      s.uniforms.ringsOn = RINGS; s.uniforms.slope = { value: slope }; s.uniforms.vit = { value: new THREE.Vector2(v.x, v.y) }; s.uniforms.radii = { value: new THREE.Vector3(v.r12, v.r10, v.r8) };
+      s.uniforms.ringsOn = RINGS; s.uniforms.slope = { value: slope }; s.uniforms.grain = { value: grain() }; s.uniforms.eyes = { value: eyes }; s.uniforms.vit = { value: new THREE.Vector2(v.x, v.y) }; s.uniforms.radii = { value: new THREE.Vector3(v.r12, v.r10, v.r8) };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vOn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOn = position.xy;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOn; uniform float ringsOn; uniform vec2 vit; uniform vec3 radii; uniform sampler2D slope; uniform mat3 normalMatrix;')
-        .replace('#include <normal_fragment_maps>', `{ vec2 n2 = texture2D(slope, vMapUv).rg * 2.0 - 1.0; normal = normalize(normalMatrix * vec3(n2, ${side.toFixed(1)} * sqrt(max(0.02, 1.0 - dot(n2, n2))))); }`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOn; uniform float ringsOn; uniform vec2 vit; uniform vec3 radii; uniform sampler2D slope, grain; uniform vec3 eyes[2]; uniform mat3 normalMatrix;')
+        .replace('#include <normal_fragment_maps>', `float gloss = 0.0; for (int i = 0; i < 2; i++) gloss = max(gloss, 1.0 - smoothstep(0.8, 1.15, length((vOn - eyes[i].xy) / vec2(1.35, 0.85)) / eyes[i].z));
+          { vec2 n2 = texture2D(slope, vMapUv).rg * 2.0 - 1.0; vec3 gr = texture2D(grain, vOn * 14.0).rgb - 0.5; n2 += gr.xy * 0.5; for (int i = 0; i < 2; i++) { vec2 e = (vOn - eyes[i].xy) / eyes[i].z; if (length(e) < 2.0) n2 = mix(n2, e * vec2(0.42, 0.6), gloss); } diffuseColor.rgb *= 1.0 + gr.z * 0.28 * (1.0 - gloss); normal = normalize(normalMatrix * vec3(n2, ${side.toFixed(1)} * sqrt(max(0.02, 1.0 - dot(n2, n2))))); }`)
+        .replace('#include <specularmap_fragment>', 'float specularStrength = 1.0;').replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\nmaterial.specularColor = mix(material.specularColor, vec3(0.9), gloss); material.specularShininess = mix(material.specularShininess, 160.0, gloss);')
         .replace('#include <opaque_fragment>', `if (ringsOn > 0.0) { float rd = length(vOn - vit), px = fwidth(rd); vec3 on = 1.0 - smoothstep(vec3(px * 0.7), vec3(px * 1.7), abs(vec3(rd) - radii)); outgoingLight = mix(outgoingLight, vec3(1.0, 0.92, 0.72), max(on.y, on.z) * 0.85 * ringsOn); outgoingLight = mix(outgoingLight, vec3(1.0, 0.22, 0.04), on.x * ringsOn); }
         #include <opaque_fragment>`); };
     return m; };
   const group = new THREE.Group(), flat = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0), core = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false, depthWrite: false }));   // the core only throws the shadow
   core.castShadow = true; core.scale.set(0.985, 0.985, 1); group.add(core, new THREE.Mesh(sheet(1), foam(1)), new THREE.Mesh(sheet(-1), foam(-1))); flat.computeBoundingBox();
-  return { id, name: t.name, maps: [map, slope], group, geo: flat, im, thin: [], vital: v, box: flat.boundingBox, sdf: (a, b, z) => Math.max(edge(a, b), (Math.abs(z - mid(a, b)) - depth(a, b)) * 0.7) };
+  return { id, name: t.name, sink: t.p * h, maps: [map, slope], group, geo: flat, im, thin: [], vital: v, box: flat.boundingBox, sdf: (a, b, z) => Math.max(edge(a, b), (Math.abs(z - mid(a, b)) - depth(a, b)) * 0.7) };
 }
 
 // Only the last few targets stay on the graphics chip, so a long course does not fill up a phone.
-const cache = {}, order = [], KEEP = 4;
+const cache = {}, order = [], KEEP = 3;
 export function getAnimal(id) {
   if (order.includes(id)) order.splice(order.indexOf(id), 1); order.push(id);
   if (cache[id]) return cache[id];
