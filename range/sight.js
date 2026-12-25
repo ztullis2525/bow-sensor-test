@@ -1,22 +1,33 @@
 // The bow sight: pin layouts, sizes and housings, drawn to true scale as seen through a peep.
 import { sightElevation, launchArrow, add, norm, dot } from './core.js';
 
-export const PINS = { v1: ['Single pin, vertical', 1], v3: ['3-pin, vertical', 3], h1: ['Single pin, horizontal', 1], h3: ['3-pin, horizontal', 3], h4: ['4-pin, horizontal', 4], h5: ['5-pin, horizontal', 5] };
-export const PIN_SIZES = [0.019, 0.015, 0.010];                 // inches
+export const PINS = { v1: ['1 vertical', 1], v2: ['2 vertical', 2], v3: ['3 vertical', 3], h1: ['1 horizontal', 1], h3: ['3 horizontal', 3], h4: ['4 horizontal', 4], h5: ['5 horizontal', 5] };
+export const PIN_SIZES = [0.029, 0.019, 0.015, 0.010];                 // inches
 export const COLORS = { green: '#4dff3a', red: '#ff3426', yellow: '#ffe62e', orange: '#ff8a1c', blue: '#38b6ff' };
-export const RINGS = { green: '#7dff2e', orange: '#ff7a1a', yellow: '#ffe13a', white: '#f2f2ea', black: '#23262a' };
-export const HOUSINGS = { glide1: 'Glide 1', glide2: 'Glide 2', hunter: 'Hunter', target: 'Target', slim: 'Slim' };
+export const RINGS = { green: '#7dff2e', orange: '#ff7a1a', yellow: '#ffe13a', white: '#f2f2ea', black: '#23262a', striped: '#e9ff35' };
+export const HOUSINGS = { glide1: 'UV 1', glide2: 'UV 2', boonie: 'Boonie', roti: 'ROTI', hunter: 'Hunter', target: 'Target', slim: 'Slim' };
 export const SIGHT_DEFAULT = { pins: 'v1', size: 0.019, colors: ['green', 'yellow', 'red', 'green', 'red'], top: 20, gap: 10, housing: 'hunter', ring: 'green', dia: 1.75, fit: 'snug', lens: 1, side: 'right' };
 
-// How each slider sight comes out of its box. Picking one sets all of this, and any of it can still be changed.
+// Ready made sights, set up the way the real ones come: pick one and shoot. pins, sizes, rings: what that sight is sold with.
 export const PRESETS = {
-  glide1: { pins: 'h3', size: 0.015, colors: ['green', 'yellow', 'green', 'yellow', 'green'], ring: 'white', dia: 2 },
-  glide2: { pins: 'h3', size: 0.015, colors: ['green', 'red', 'green', 'red', 'green'], ring: 'green', dia: 2 },
+  glide1: { name: 'UV Slider Gen 1 style', about: '.015 pins, thin white ring', pins: ['h3', 'v1', 'v2', 'v3'], sizes: [0.015], rings: ['white'], bow: { housing: 'glide1', pins: 'h3', size: 0.015, colors: ['green', 'yellow', 'green', 'yellow', 'green'], ring: 'white', dia: 2 } },
+  glide2: { name: 'UV Slider Gen 2 style', about: '.015 pins, wide color ring', pins: ['v1', 'v3', 'h3', 'h5'], sizes: [0.015], rings: ['green', 'orange', 'yellow'], bow: { housing: 'glide2', pins: 'h3', size: 0.015, colors: ['green', 'red', 'green', 'red', 'green'], ring: 'green', dia: 2 } },
+  boonie: { name: 'Boonie style', about: 'Classic housing, striped ring', pins: ['v1', 'v2', 'v3', 'h3', 'h5'], sizes: [0.029, 0.019, 0.010], rings: ['striped'], bow: { housing: 'boonie', pins: 'v1', size: 0.019, colors: ['green', 'yellow', 'green', 'yellow', 'green'], ring: 'striped', dia: 1.75 } },
+  roti: { name: 'Boonie ROTI style', about: '2026 housing, swappable pins', pins: ['v1', 'v2'], sizes: [0.019, 0.010], rings: ['striped'], bow: { housing: 'roti', pins: 'v2', size: 0.019, colors: ['green', 'yellow', 'green', 'yellow', 'green'], ring: 'striped', dia: 1.75 } },
 };
-const GLIDE = c => c.housing.startsWith('glide');
+const fresh = b => ({ ...SIGHT_DEFAULT, ...b, colors: SIGHT_DEFAULT.colors.map((c, i) => b?.colors?.[i] || c) });
+// cfg.kit says which sight is on the bow: a ready made one, or 'custom' for the one built part by part. Each keeps its own settings.
+export function loadKits(cfg) { cfg.bow = fresh(cfg.bow); cfg.kits = { ...cfg.kits }; if (cfg.kit !== 'custom' && !PRESETS[cfg.kit]) cfg.kit = PRESETS[cfg.bow.housing] ? cfg.bow.housing : 'custom'; }
+export function pickKit(cfg, id) {
+  if (id === cfg.kit) return; cfg.kits[cfg.kit] = cfg.bow; const { side, top, gap } = cfg.bow;                     // the hand and the pin yardages are the archer's, so they go along
+  cfg.kit = id; cfg.bow = { ...fresh(cfg.kits[id] || PRESETS[id]?.bow), side, top, gap };
+}
+export const kitWidth = (id, pins) => pins === 'h5' ? 2 : PRESETS[id].bow.dia;                             // five pins need the wide housing, or a slow bow's last pin sinks behind the level
+const GLIDE = c => c.housing.startsWith('glide'), BOONIE = c => c.housing === 'boonie' || c.housing === 'roti';
+const STRIPES = { boonie: ['#e9ff35', '#76dc0c'], roti: ['#ffec1f', '#74c92c'] };   // yellow, green
 
 const REACH = 30;                                               // inches from eye to sight at full draw
-const WALL = { slim: 0.055, hunter: 0.10, target: 0.075, glide1: 0.13, glide2: 0.18 };      // housing thickness, in inside radii
+const WALL = { slim: 0.055, hunter: 0.10, target: 0.075, glide1: 0.13, glide2: 0.18, boonie: 0.392, roti: 0.392 };      // housing thickness, in inside radii
 export const PEEP_EDGE = 1.24;                                  // outer edge of the dark peep ring
 const DEG = 180 / Math.PI;
 
@@ -62,17 +73,24 @@ export function autoDial(s, yards) {
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; };
 const ringPath = (g, x, y, r1, r0) => { g.beginPath(); g.arc(x, y, r1, 0, 7); g.arc(x, y, r0, 7, 0, true); };
 
+export const vialOf = c => BOONIE(c) ? { y: -0.735, h: 0.265, run: 0.25 } : { y: -0.82, h: 0.115, run: 0.42 };
 export const VIAL = { y: -0.82, w: 1.04, h: 0.115 };            // level, in housing radii: it runs from wall to wall
 
 // Pictures of the sight's parts, rendered as real metal, glass and plastic in daylight by tools/bake-sight.py. Each one reaches 1.4 inside
 // radii from its middle. The ring and the wound fiber are white there and take their color here.
-const PARTS = ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm', 'body_glide1', 'body_glide2', 'ring_glide1', 'ring_glide2', 'cart_glide1', 'cart_glide2h', 'cart_glide2v', 'level_glide', 'post_glide', 'arm_glide'], REACHES = 1.4, parts = {}, tints = {};
+const PARTS = ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm', 'body_glide1', 'body_glide2', 'ring_glide1', 'ring_glide2', 'cart_glide1', 'cart_glide2h', 'cart_glide2v', 'level_glide', 'post_glide', 'arm_glide', 'body_boonie', 'ring_boonie', 'level_boonie', 'post_boonie', 'arm_boonie'], REACHES = 1.4, parts = {}, tints = {};
 export const loadSight = () => Promise.all(PARTS.map(async n => { const r = await fetch(new URL(`./sight/${n}.webp`, import.meta.url)); if (!r.ok) throw new Error(n); parts[n] = await createImageBitmap(await r.blob()); })).then(() => { parts.all = true; return true; }, e => { console.warn('sight pictures', e.message); return false; });
 function tinted(n, color, from = 0, to = 1) {   // from, to: the share of the wound fiber that has this color, across its width
   const key = n + color + from; if (tints[key]) return tints[key]; const im = parts[n], c = document.createElement('canvas'), w = c.width = im.width; c.height = im.height; const g = c.getContext('2d'), u = w / 2 / REACHES, band = r => (1.0503 + r * 0.0352) * u;
   g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.fillRect(0, 0, w, w); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.16; g.drawImage(im, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
   if (to - from < 1) { g.beginPath(); g.arc(w / 2, w / 2, band(to), 0, 7); g.arc(w / 2, w / 2, band(from), 7, 0, true); g.fill(); }
   return tints[key] = c;
+}
+function striped(housing) {
+  const key = 'striped' + housing; if (tints[key]) return tints[key]; const im = parts.ring_boonie, c = document.createElement('canvas'), w = c.width = c.height = im.width, g = c.getContext('2d'), u = w / 2 / REACHES, [a, b] = STRIPES[housing];
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = a; ringPath(g, w / 2, w / 2, 1.24 * u + w, 1.24 * u); g.fill(); ringPath(g, w / 2, w / 2, 1.13 * u, 0); g.fill(); g.fillStyle = b; ringPath(g, w / 2, w / 2, 1.24 * u, 1.13 * u); g.fill();
+  const lit = document.createElement('canvas'); lit.width = lit.height = w; lit.getContext('2d').drawImage(c, 0, 0); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.24; g.drawImage(lit, 0, 0); g.globalAlpha = 1;   // these inks glow in daylight
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0); return tints[key] = c;
 }
 // air in the dyed fluid: clear in the middle, dark where its edge bends the light, with the sky shining on top
 export function drawBubble(g, x, y, R) {
@@ -81,22 +99,23 @@ export function drawBubble(g, x, y, R) {
   g.fillStyle = q; g.beginPath(); g.arc(0, 0, h, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-h * 0.18, -h * 0.5, h * 0.42, h * 0.13, -0.08, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(h * 0.2, h * 0.6, h * 0.3, h * 0.07, 0, 0, 7); g.fill(); g.restore();
 }
 function drawReal(g, x, y, R, c, s, bubble) {
-  const m = c.side === 'right' ? 1 : -1, half = R * REACHES, put = (im, dx = 0, dy = 0, kx = 1, ky = 1) => { g.save(); g.translate(x + dx, y + dy); g.scale(m * kx, ky); g.drawImage(im, -half, -half, half * 2, half * 2); g.restore(); };
-  g.imageSmoothingQuality = 'high'; put(parts[`body_${c.housing}`]);
+  const m = c.side === 'right' ? 1 : -1, half = R * REACHES, put = (im, dx = 0, dy = 0, kx = 1, ky = 1, turn = 0) => { g.save(); g.translate(x + dx, y + dy); g.scale(m, 1); g.rotate(turn); g.scale(kx, ky); g.drawImage(im, -half, -half, half * 2, half * 2); g.restore(); };
+  g.imageSmoothingQuality = 'high'; const boonie = BOONIE(c), kin = GLIDE(c) ? '_glide' : boonie ? '_boonie' : ''; put(parts[boonie ? 'body_boonie' : `body_${c.housing}`]);
   if (c.housing === 'hunter') { const all = [...new Set(c.colors.slice(0, s.n))]; all.forEach((k, i) => put(tinted('coil', COLORS[k], i / all.length, (i + 1) / all.length))); }
   // pins, trimmed where the housing wall hides them. thin: a finer fiber sits on a finer pin
-  const glide = GLIDE(c), own = n => parts[glide ? n + '_glide' : n], thin = c.size / PIN_SIZES[0], pr = c.size / c.dia, vertical = c.pins[0] === 'v', top = s.offsets[0], dia = 1.75 / c.dia;
+  const glide = GLIDE(c), own = n => parts[n + kin], thin = c.size / 0.019, pr = c.size / c.dia, vertical = c.pins[0] === 'v', top = s.offsets[0], dia = 1.75 / c.dia;
   g.save(); g.beginPath(); g.arc(x, y, R * 0.995, 0, 7); g.clip();
-  const wide = thin * dia; if (vertical) put(own('post'), 0, -top * R, wide, 1); else s.offsets.forEach(o => put(own('arm'), 0, -o * R, 1, wide));
+  const wide = thin * dia; if (vertical) put(own('post'), 0, -top * R, wide, 1); else s.offsets.forEach(o => put(own('arm'), 0, -o * R, 1, wide, boonie ? -Math.atan(o * 0.9) : 0));   // on that one the pins fan out towards the wall
+  if (boonie && !vertical) { g.fillStyle = 'rgba(14,15,16,.8)'; g.fillRect(x - R * 0.0022, y - R, R * 0.0044, R * 2); }   // a fine wire runs down past the pin tips
   if (glide) put(parts[vertical ? 'cart_glide2v' : c.housing === 'glide1' ? 'cart_glide1' : 'cart_glide2h']);   // the cartridge the pins are fixed in
   // the end of each fiber, set in its black sleeve: the strand itself runs inside the metal, out of sight, so only its end shows
   const lit = s.offsets.map((o, i) => [o, c.colors[i], pr]); if (c.housing === 'glide1' && !vertical) lit.push([-0.612, c.colors[0], 0.0065]);   // that one has a small fifth dot low in the frame
   lit.forEach(([o, name, size], i) => { const col = COLORS[name], dy = y - o * R, q = size * R, disc = (k, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, dy, q * k, 0, 7); g.fill(); };
-    if (vertical && i && !glide) disc(1.42, '#17181a'); const glow = g.createRadialGradient(x, dy, q, x, dy, q * 1.7); glow.addColorStop(0, col + '38'); glow.addColorStop(1, col + '00'); disc(1.7, glow); disc(1.12, '#08090a');
+    if (vertical && i && !kin) disc(1.42, '#17181a'); const glow = g.createRadialGradient(x, dy, q, x, dy, q * 1.7); glow.addColorStop(0, col + '38'); glow.addColorStop(1, col + '00'); disc(1.7, glow); disc(1.12, '#08090a');
     const f = g.createRadialGradient(x, dy, 0, x, dy, q); f.addColorStop(0, shade(col, 0.3)); f.addColorStop(0.6, shade(col, 0.1)); f.addColorStop(0.88, col); f.addColorStop(1, shade(col, -0.5)); disc(1, f); });
-  put(own('level')); if (bubble) drawBubble(g, x, y - VIAL.y * R, R); g.restore();
+  put(own('level')); if (bubble) { const v = vialOf(c); drawBubble(g, x, y - v.y * R, R * v.h / VIAL.h); } g.restore();
   const under = g.createRadialGradient(x, y, R * 0.955, x, y, R); under.addColorStop(0, 'rgba(0,0,0,0)'); under.addColorStop(1, 'rgba(0,0,0,.4)'); g.fillStyle = under; ringPath(g, x, y, R, R * 0.95); g.fill();
-  put(tinted(glide ? `ring_${c.housing}` : 'ring', RINGS[c.ring]));
+  put(boonie && c.ring === 'striped' ? striped(c.housing) : tinted(glide ? `ring_${c.housing}` : 'ring' + kin, RINGS[c.ring]));
   if (s.lens > 1) { const q = g.createLinearGradient(x - R, y - R, x + R * 0.4, y + R * 0.4); q.addColorStop(0.12, 'rgba(210,230,255,.20)'); q.addColorStop(0.42, 'rgba(210,230,255,0)'); g.fillStyle = q; g.beginPath(); g.arc(x, y, R * 0.985, 0, 7); g.fill(); }
 }
 function drawPeep(g, x, y, R, s) { // the peep closes right around the housing, slightly out of focus like the real thing

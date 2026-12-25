@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, kitWidth, loadKits, pickKit, vialOf, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
@@ -13,7 +13,7 @@ const FPS = 0.3048;
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
 const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
-cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: SIGHT_DEFAULT.colors.map((c, i) => cfg.bow?.colors?.[i] || c) };
+loadKits(cfg);
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
 
@@ -66,7 +66,7 @@ class Panel {
   button(label, x, y, w, h, fn, o = {}) {
     const g = this.tex.ctx, i = this.buttons.length, hot = this.hover === i;
     g.beginPath(); g.roundRect(x, y, w, h, 14); g.fillStyle = o.on ? '#ff7a1a' : hot ? '#46502f' : '#2a3120'; g.fill(); g.lineWidth = 4; g.strokeStyle = hot ? '#fff' : 'rgba(0,0,0,0)'; g.stroke();
-    const mid = w < 120 && !o.sub; this.text(label, mid ? x + w / 2 : x + 24, y + (o.sub ? h * 0.46 : h * 0.62), o.size || 32, o.on ? '#1d0c00' : '#f4f1e6', true, mid ? 'center' : 'left');
+    const mid = w < 130 && !o.sub; this.text(label, mid ? x + w / 2 : x + 24, y + (o.sub ? h * 0.46 : h * 0.62), o.size || 32, o.on ? '#1d0c00' : '#f4f1e6', true, mid ? 'center' : 'left');
     if (o.sub) this.text(o.sub, x + 24, y + h * 0.78, 25, o.on ? '#1d0c00' : '#c9c8b8');
     this.buttons.push({ x, y, w, h, fn });
   }
@@ -132,7 +132,7 @@ function homeScreen(g, p) {
   row('Indoor 3-spot', '20 yards, three spots, two-minute ends', () => openMenu(indoorScreen));
   row('Mountain 3D course', 'Ten courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
-  row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]}`, () => openMenu(housingScreen));
+  row('My sight', `${PRESETS[cfg.kit]?.name ?? 'My custom build'}: ${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)} ${info.n > 1 ? 'pins' : 'pin'}`, () => openMenu(sightScreen));
   row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
 }
 function indoorScreen(g, p) {
@@ -158,10 +158,10 @@ function courseScreen(g, p) {
   p.button('Start course', 50, 700, 1000, 110, () => { const r = new Course(pick.course, pick.count, pick.next.seed); pick.next = null; begin(r); }, { size: 40 });
 }
 const pinName = v => v.toFixed(3).slice(1);
-const setBow = (k, v) => { cfg.bow[k] = v; if (k === 'housing' && PRESETS[v]) Object.assign(cfg.bow, PRESETS[v], { colors: [...PRESETS[v].colors] }); saveCfg(); buildSight(); menu.redraw(); };
+const setBow = (k, v) => { cfg.bow[k] = v; if (k === 'pins' && PRESETS[cfg.kit]) cfg.bow.dia = kitWidth(cfg.kit, v); saveCfg(); buildSight(); menu.redraw(); };
 function sightPreview(g, p, tab) {
-  head(p, 'My sight', homeScreen);
-  [['Sight', housingScreen], ['Pins', pinScreen]].forEach(([l, f], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => openMenu(f), { on: tab === f, size: 28 }));
+  head(p, tab ? 'My build' : 'My sight', tab ? sightScreen : homeScreen);
+  if (tab) [['Housing', housingScreen], ['Pins', pinScreen]].forEach(([l, f], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => openMenu(f), { on: tab === f, size: 28 }));
   const R = 206 / (info.peepRatio * 1.2), x = 262, y = 372; g.save(); g.beginPath(); g.arc(x, y, 212, 0, 7); g.clip();
   const sky = g.createLinearGradient(0, y - 210, 0, y + 210); sky.addColorStop(0, '#9cc7e0'); sky.addColorStop(0.55, '#d8e4d4'); sky.addColorStop(0.56, '#8c9a55'); sky.addColorStop(1, '#5e6c36'); g.fillStyle = sky; g.fillRect(x - 212, y - 212, 424, 424);
   const f = R * 0.2 * info.lens; ['#45b1e6', '#ee3b30', '#fbe62f'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - info.offsets[0] * R, f * (1 - i * 0.33), 0, 7); g.fill(); });
@@ -170,9 +170,19 @@ function sightPreview(g, p, tab) {
 function opts(p, label, x, y, w, list, key, size = 28) {
   p.text(label, x, y - 12, 26, '#c9c8b8'); const b = w / list.length; list.forEach(([v, t], i) => p.button(t, x + i * b, y, b - 12, 72, () => setBow(key, v), { on: cfg.bow[key] === v, size }));
 }
+// ready made sights first, then the one the archer builds
+function sightScreen(g, p) {
+  sightPreview(g, p); const kit = PRESETS[cfg.kit];
+  [...Object.entries(PRESETS).map(([id, k]) => [id, k.name, k.about]), ['custom', 'My custom build', 'Pick every part yourself']].forEach(([id, l, sub], i) => p.button(l, 510, 134 + i * 88, 545, 80, () => { pickKit(cfg, id); saveCfg(); buildSight(); p.redraw(); }, { sub, on: cfg.kit === id, size: 30 }));
+  if (!kit) { p.button('Change my build', 50, 660, 1000, 100, () => openMenu(housingScreen), { size: 36 }); return; }
+  opts(p, 'Pins', 50, 624, 1012, kit.pins.map(v => [v, PINS[v][0]]), 'pins', 26);
+  const rows = []; if (kit.sizes.length > 1) rows.push(['Pin size', kit.sizes.map(v => [v, pinName(v)]), 'size']); if (kit.rings.length > 1) rows.push(['Ring', kit.rings.map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring']);
+  if (info.n > 1) rows.push(['Top pin, yd', [[20, '20'], [25, '25'], [30, '30']], 'top'], ['Pin gap, yd', [[5, '5'], [10, '10']], 'gap']); rows.push(['Bow hand', [['right', 'Right'], ['left', 'Left']], 'side']);
+  const each = Math.min(120, 1012 / rows.reduce((n, r) => n + r[1].length + 0.25, -0.25)); let x = 50; for (const [l, list, key] of rows) { opts(p, l, x, 742, each * list.length, list, key, 23); x += each * (list.length + 0.25); }
+}
 function pinScreen(g, p) {
   sightPreview(g, p, pinScreen);
-  Object.entries(PINS).forEach(([id, [l]], i) => p.button(l, 510, 144 + i * 77, 545, 67, () => setBow('pins', id), { on: cfg.bow.pins === id, size: 30 }));
+  Object.entries(PINS).forEach(([id, [l]], i) => p.button(l, 510, 140 + i * 67, 545, 59, () => setBow('pins', id), { on: cfg.bow.pins === id, size: 30 }));
   opts(p, 'Pin size, inches', 50, 658, 480, PIN_SIZES.map(v => [v, pinName(v)]), 'size', 32);
   p.text('Pin colors, top to bottom. Tap to change.', 545, 646, 26, '#c9c8b8'); const names = Object.keys(COLORS);
   for (let i = 0; i < info.n; i++) { const x = 545 + i * 103; p.button('', x, 658, 93, 72, () => { cfg.bow.colors[i] = names[(names.indexOf(cfg.bow.colors[i]) + 1) % names.length]; setBow('colors', cfg.bow.colors); }); g.fillStyle = COLORS[cfg.bow.colors[i]]; g.beginPath(); g.arc(x + 46, 694, 20, 0, 7); g.fill(); }
@@ -181,8 +191,8 @@ function pinScreen(g, p) {
 }
 function housingScreen(g, p) {
   sightPreview(g, p, housingScreen);
-  opts(p, 'Sight', 510, 190, 557, Object.entries(HOUSINGS), 'housing', 24);
-  opts(p, 'Sight ring', 510, 312, 557, Object.keys(RINGS).map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring', 21);
+  Object.entries(HOUSINGS).forEach(([v, t], i) => p.button(t, 510 + i % 4 * 139, 140 + (i >> 2) * 70, 127, 62, () => setBow('housing', v), { on: cfg.bow.housing === v, size: 23 }));
+  opts(p, 'Sight ring', 510, 312, 557, Object.keys(RINGS).filter(k => k !== 'striped' || /boonie|roti/.test(cfg.bow.housing)).map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring', 21);
   opts(p, 'Inside width', 510, 434, 557, [[1.75, '1.75 in'], [2, '2 in']], 'dia');
   opts(p, 'Peep', 510, 556, 557, [['snug', 'Tight to housing'], ['open', 'Open']], 'fit', 26);
   opts(p, 'Lens', 50, 690, 490, [[1, 'None'], [2, '2x'], [4, '4x']], 'lens'); opts(p, 'Bow', 560, 690, 507, [['right', 'Right-handed'], ['left', 'Left-handed']], 'side', 26);
@@ -507,7 +517,7 @@ function easeOff(dt) {
 }
 function drawScope() {
   lens.visible = S.mode === 'play' || S.mode === 'setup' && S.setup.step === 'learn'; if (!lens.visible) return;
-  const right = V3().crossVectors(S.dir, S.up), cant = Math.asin(Math.max(-1, Math.min(1, right.y))), run = 0.42; bubble.position.set(Math.max(-run, Math.min(run, cant * 2.2)), VIAL.y, 0);
+  const right = V3().crossVectors(S.dir, S.up), cant = Math.asin(Math.max(-1, Math.min(1, right.y))), vial = vialOf(cfg.bow), run = vial.run; bubble.position.set(Math.max(-run, Math.min(run, cant * 2.2 * run / 0.42)), vial.y, 0); bubble.scale.set(vial.h / VIAL.h, vial.h / VIAL.h, 1);
   // yellow arrow on the rim points to the target when it is outside the scope
   const t = toTarget(), up = V3().crossVectors(right, S.dir); pointer.visible = t.angleTo(S.dir) > info.half / viewScale * 0.95; pointer.rotation.z = Math.atan2(t.dot(up), t.dot(right));
   if (info.lens === 1) return;   // no lens: the housing is an open ring, nothing extra to draw
@@ -541,4 +551,4 @@ if (!window.DeviceMotionEvent?.requestPermission) { addEventListener('deviceorie
 $('flat').onclick = () => { S.sensors = false; enter(); };
 fetchScenery().then(() => setTimeout(prepare, 300));   // trees and plants, while the menu is up
 requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { hud, bino, raise, lower, prepare, get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { hud, bino, raise, lower, prepare, get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, sightScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

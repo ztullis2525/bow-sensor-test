@@ -180,16 +180,24 @@ test('one novelty shot for every ten targets, never more', () => {
   for (const [id, c] of Object.entries(K.COURSES)) for (const [n, want] of [[5, 0], [10, 1], [25, 2]]) assert.equal(K.makeCourse(id, n, 3).filter(s => s.animal === 'steel' || s.animal === 'bomb').length, c.trail ? 0 : want, `${id} ${n}`);
 });
 test('slider sights: every pin sits inside the cartridge opening, at any arrow speed', () => {
-  for (const [housing, p] of Object.entries(T.PRESETS)) for (const pins of ['v1', 'v3', 'h3', 'h5']) for (const fps of [220, 280, 320]) for (const gap of [5, 10]) {
-    const c = { ...T.SIGHT_DEFAULT, housing, ...p, pins, gap }, s = T.sightInfo(c, fps * 0.3048);
+  for (const [housing, k] of Object.entries(T.PRESETS)) for (const p of [k.bow]) for (const pins of k.pins) for (const fps of [220, 280, 320]) for (const gap of [5, 10]) {
+    const c = { ...T.SIGHT_DEFAULT, ...p, dia: T.kitWidth(housing, pins), pins, gap }, s = T.sightInfo(c, fps * 0.3048);
     assert.ok(c.colors.length >= s.n && T.RINGS[c.ring] && T.PIN_SIZES.includes(c.size)); for (const o of s.offsets) assert.ok(Math.abs(o) < 0.6, `${housing} ${pins} ${fps} ${gap}: ${o}`);
   }
 });
 test('slider sights: an arrow goes where the pin for that distance points', () => {
-  for (const [housing, p] of Object.entries(T.PRESETS)) for (const pins of ['v1', 'v3', 'h3', 'h5']) for (const yards of [20, 40, 60]) {
-    const speed = 85, s = T.sightInfo({ ...T.SIGHT_DEFAULT, housing, ...p, pins }, speed), k = s.yards.indexOf(yards), i = k < 0 ? s.n - 1 : k, dial = k < 0 || s.n === 1 ? yards : s.last;
+  for (const [housing, k] of Object.entries(T.PRESETS)) for (const p of [k.bow]) for (const pins of k.pins) for (const yards of [20, 40, 60]) {
+    const speed = 85, s = T.sightInfo({ ...T.SIGHT_DEFAULT, ...p, dia: T.kitWidth(housing, pins), pins }, speed), k = s.yards.indexOf(yards), i = k < 0 ? s.n - 1 : k, dial = k < 0 || s.n === 1 ? yards : s.last;
     const d = yards * 0.9144, eye = [0, 1.6, 0], drop = s.elev[i] - s.mid, axis = [0, Math.sin(drop), -Math.cos(drop)], a = T.launchFrom(s, dial, speed, eye, axis, [0, 1, 0], yards, false);   // pin i on the target
     let q = a.p; while (a.p[2] > -d) { q = a.p; K.stepArrow(a, K.STEP); } const f = (-d - q[2]) / (a.p[2] - q[2]), y = q[1] + (a.p[1] - q[1]) * f;
     assert.ok(Math.abs(y - 1.6) < 0.02 && Math.abs(a.p[0]) < 0.01, `${housing} ${pins} ${yards}: ${((y - 1.6) * 100).toFixed(1)} cm off`);
   }
+});
+test('ready made sights and the custom build each keep their own settings', () => {
+  const cfg = { bow: { pins: 'h4', housing: 'target', size: 0.010, side: 'left' } }; T.loadKits(cfg); assert.equal(cfg.kit, 'custom');
+  T.pickKit(cfg, 'glide2'); assert.equal(cfg.bow.size, 0.015); assert.equal(cfg.bow.housing, 'glide2'); assert.equal(cfg.bow.side, 'left'); cfg.bow.pins = 'h5'; cfg.bow.colors[0] = 'blue';
+  T.pickKit(cfg, 'boonie'); assert.equal(cfg.bow.housing, 'boonie'); T.pickKit(cfg, 'custom'); assert.deepEqual([cfg.bow.pins, cfg.bow.housing, cfg.bow.size], ['h4', 'target', 0.010]);
+  T.pickKit(cfg, 'glide2'); assert.equal(cfg.bow.pins, 'h5'); assert.equal(T.PRESETS.glide2.bow.colors[0], 'green');
+  const old = { bow: { housing: 'glide1', pins: 'h3' } }; T.loadKits(old); assert.equal(old.kit, 'glide1');
+  for (const k of Object.values(T.PRESETS)) { assert.ok(k.pins.includes(k.bow.pins) && k.sizes.includes(k.bow.size) && k.rings.includes(k.bow.ring)); for (const z of k.sizes) assert.ok(T.PIN_SIZES.includes(z)); }
 });

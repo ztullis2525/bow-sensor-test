@@ -106,6 +106,19 @@ layers['level_glide'] = g
 layers['post_glide'] = [post([(T * 1.75, T * 2.7, T * 2.0), (T * 1.45, T * 2.95, T * 2.4), (-.05, T * 2.95, T * 2.6), (-1.38, T * 2.95, T * 5)], pin)]   # the upright of these is one straight blade
 a = post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.25, T * 1.4), (-.05, T * 1.0, T * 1.6), (-.36, T * 1.45, T * 2.2), (-.42, T * 2.3, T * 3), (-.60, T * 2.5, T * 3), (-.64, T * 3.6, T * 3), (-1.1, T * 3.6, T * 3)], pin); a.rotation_euler = (0, 0, math.pi / 2); layers['arm_glide'] = [a]
 
+# Boonie: a round, straight bore behind a wide flat ring that the app paints in stripes, with a knurled black rim and a short, thick level
+BY, BH = -.735, .265; rim = lathe('rim', [(1.34, -.05), (1.34, .012), (1.350, .020), (1.375, .020), (1.392, .006), (1.392, -.07), (1.378, -.085), (1.0, -.10), (1.0, -.05)], black, 480)
+for i, q in enumerate(rim.data.vertices):
+    if q.co.z < .01 and q.co.xy.length > 1.38 and (i // 9) % 4 < 2: q.co.x *= .9925; q.co.y *= .9925
+layers['body_boonie'] = [rim, lathe('bore', [(1.0, -.02), (1.0, -1.55), (1.06, -1.56), (1.06, -.06)], black), box('arm', 1.2, 2.2, -.2, .2, -.75, -.35, bead, .03)]
+layers['ring_boonie'] = [lathe('ring', [(1.022, -.05), (1.022, .010), (1.026, .014), (1.334, .014), (1.338, .010), (1.338, -.05)], glow), lathe('lip', [(1.0, -.05), (1.0, .012), (1.006, .019), (1.016, .019), (1.022, .012), (1.022, -.05)], black)]
+pale = mat('pale spirit', (.62, .86, .10), .04, 0, coat=1, emit=.20)
+b = [rod('fluid', -.43, .43, BY, -.30, BH * .40, pale), rod('vial', -.52, .52, BY, -.30, BH * .5, glass), rod('plug', -.50, -.435, BY, -.30, BH * .42, paint, dome=False), rod('plug', .435, .50, BY, -.30, BH * .42, paint, dome=False), seat(-.991, BY - BH * .30, -.62, -.36, black, 'cradle', .008), box('back', -.49, .49, BY - BH * .38, BY + BH * .40, -.52, -.46, paint, .01)]
+for x, wide in ((-.215, 1.8), (.215, 1.8), (-.315, 1.0), (.315, 1.0)): q = lathe('line', [(BH * .503, -.003), (BH * .510, -.003), (BH * .510, .003), (BH * .503, .003)], ink, 64); q.rotation_euler = (0, math.pi / 2, 0); q.location = (x, BY, -.30); q.scale = (1, 1, wide); b.append(q)
+layers['level_boonie'] = b
+layers['post_boonie'] = [post([(T * 1.75, T * 1.5, T * 1.6), (T * 1.35, T * 2.1, T * 2.4), (-.03, T * 2.3, T * 2.6), (-.45, T * 2.5, T * 4), (-.62, T * 3.4, T * 5), (-1.38, T * 4.2, T * 5)], pin)]
+a = post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.35, T * 1.4), (-.06, T * 1.2, T * 1.8), (-.55, T * 2.2, T * 3), (-.64, T * 4.2, T * 5), (-.72, T * 4.8, T * 6), (-1.15, T * 4.8, T * 6)], pin); a.rotation_euler = (0, 0, math.pi / 2); layers['arm_boonie'] = [a]
+
 cam = bpy.data.cameras.new('eye'); cam.type = 'PERSP'; cam.sensor_width = 36; cam.lens = 36 * 34.3 / (2 * VIEW); cam.clip_end = 200; eye = bpy.data.objects.new('eye', cam); eye.location = (0, 0, 34.3); sc.collection.objects.link(eye); sc.camera = eye
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; im = t.nodes.new('ShaderNodeTexEnvironment'); im.image = bpy.data.images.load(HDR); mp = t.nodes.new('ShaderNodeMapping'); tc = t.nodes.new('ShaderNodeTexCoord'); mp.inputs['Rotation'].default_value = (math.pi / 2, 0, math.radians(float(os.environ.get('TURN', 75)))); mp.vector_type = 'POINT'; t.links.new(tc.outputs['Generated'], mp.inputs[0]); t.links.new(mp.outputs[0], im.inputs[0]); t.links.new(im.outputs[0], t.nodes['Background'].inputs[0]); t.nodes['Background'].inputs[1].default_value = float(os.environ.get('LIGHT', 1))
 r = sc.render; r.engine = 'CYCLES'; r.resolution_x = r.resolution_y = int(os.environ.get('SIZE', 1536)); r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.image_settings.color_depth = '8'; sc.cycles.samples = N; sc.cycles.use_denoising = True; sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = 0.02; sc.cycles.max_bounces = 10; sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Punchy'; sc.view_settings.exposure = float(os.environ.get('EXPOSURE', 1.2))
@@ -117,7 +130,7 @@ os.makedirs(OUT, exist_ok=True);
 for name, objs in layers.items():
     if ONLY and name not in ONLY: continue
     # neighbours stay in the scene, unseen, so every part still catches their shadows and reflections
-    k = next((q for q in ('glide1', 'glide2') if q in name), 'glide2' if 'glide' in name else None); mates = ('body_' + k, 'ring_' + k, 'level_glide') if k else ('body_hunter', 'ring', 'level')
+    k = next((q for q in ('glide1', 'glide2') if q in name), 'glide2' if 'glide' in name else None); mates = ('body_boonie', 'ring_boonie', 'level_boonie') if 'boonie' in name else ('body_' + k, 'ring_' + k, 'level_glide') if k else ('body_hunter', 'ring', 'level')
     body = layers[name] if name.startswith('body_') else layers[mates[0]]; near = set(body) | set(layers[mates[1]]) | set(layers[mates[2]])
     for l in layers.values():
         for o in l: o.hide_render = not (o in objs or (o in near and not name.startswith(('post', 'arm')))); o.visible_camera = o in objs
