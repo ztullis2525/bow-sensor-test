@@ -146,7 +146,7 @@ const ahead = r => { preload(r.list[0].animal); fetchScenery(r.list[0].look); };
 function courseScreen(g, p) {
   ahead(pick.next?.id === pick.course && pick.next.count === pick.count ? pick.next : pick.next = new Course(pick.course, pick.count));   // the next round is drawn up now, so its first target is ready in time
   head(p, 'Mountain 3D course', homeScreen);
-  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 6 * 168, 130 + Math.floor(i / 6) * 112, 160, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 20 }));
+  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 6 * 168, 130 + Math.floor(i / 6) * 112, 160, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min}-${c.max} yd`, on: pick.course === id, size: 20 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
   [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 415, 320, 76, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
   p.text('Sight', 50, 534, 30, '#c9c8b8');
