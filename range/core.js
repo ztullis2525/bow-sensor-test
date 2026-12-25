@@ -1,0 +1,221 @@
+// Arrow flight, scoring and release detection. No graphics here, so it can be tested in Node.
+// Vectors are plain [x,y,z] in metres. The archer stands at the origin and shoots toward -z.
+export const YD = 0.9144;
+export const G = 9.81;
+const DRAG = 0.0013;            // speed lost per metre, as a fraction (typical hunting/target arrow)
+export const SHAFT_R = 0.0046;  // 23/64" shaft: touching a line scores the higher ring
+
+export const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const len = a => Math.hypot(a[0], a[1], a[2]);
+export const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const angleBetween = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(norm(a), norm(b))))) * 180 / Math.PI;
+
+// ---------- flight ----------
+const FWD = 0.7, DROP = 0.09;   // arrow leaves the bow this far ahead of, and below, the aiming eye
+
+export const STEP = 1 / 1000;     // same time step for setting the sight and for flying the arrow
+export function stepArrow(a, dt) { // midpoint method: under a millimetre of error at 100 yards
+  const acc = v => { const k = -DRAG * len(v); return [v[0] * k, v[1] * k - G, v[2] * k]; };
+  const mid = add(a.v, acc(a.v), dt / 2);
+  a.p = add(a.p, mid, dt); a.v = add(a.v, acc(mid), dt);
+}
+
+function heightAt(dist, elev, speed) {
+  const a = { p: [0, -DROP, -FWD], v: [0, Math.sin(elev) * speed, -Math.cos(elev) * speed] };
+  const dt = STEP;
+  let prev = a.p;
+  while (-a.p[2] < dist) { prev = a.p; stepArrow(a, dt); }
+  const t = (dist + prev[2]) / (prev[2] - a.p[2]);
+  return prev[1] + (a.p[1] - prev[1]) * t;
+}
+
+const elevCache = new Map();
+// Angle the arrow must leave above the line of sight so it hits dead on at `yards` on flat ground.
+export function sightElevation(yards, speed) {
+  const key = yards + '|' + speed;
+  if (elevCache.has(key)) return elevCache.get(key);
+  let lo = -0.1, hi = 0.4;
+  for (let i = 0; i < 44; i++) { const m = (lo + hi) / 2; heightAt(yards * YD, m, speed) < 0 ? lo = m : hi = m; }
+  if (elevCache.size > 400) elevCache.clear();
+  elevCache.set(key, lo);
+  return lo;
+}
+
+// eye: aiming eye. dir: line of sight through the dot. up: which way the bow's top limb points (so cant matters).
+// e: how far above that line the arrow leaves, from sightElevation().
+export function launchArrow(eye, dir, up, e, speed) {
+  dir = norm(dir);
+  const u = norm(add(up, dir, -dot(up, dir)));
+  const p = add(add(eye, dir, FWD), u, -DROP);
+  const d = norm(add([dir[0] * Math.cos(e), dir[1] * Math.cos(e), dir[2] * Math.cos(e)], u, Math.sin(e)));
+  return { p, v: [d[0] * speed, d[1] * speed, d[2] * speed], t: 0 };
+}
+
+// Sight setting that is right for a target `los` yards away along a slope of `rise` metres.
+// Only the horizontal part of the shot fights gravity, so steep shots use a shorter setting.
+export function shootFor(losYards, riseMetres) {
+  const los = losYards * YD;
+  return Math.sqrt(Math.max(1, los * los - riseMetres * riseMetres)) / YD;
+}
+
+// ---------- indoor 3-spot ----------
+export const SPOTS = [[0, 0.115], [-0.115, -0.1], [0.115, -0.1]];
+const RINGS = [[0.02, 10], [0.04, 9], [0.06, 8], [0.08, 7], [0.10, 6]]; // radius, score
+export const X_R = 0.01;
+
+// x,y measured from the centre of the face
+export function scoreIndoor(x, y) {
+  let spot = 0, best = Infinity;
+  SPOTS.forEach((s, i) => { const d = Math.hypot(x - s[0], y - s[1]); if (d < best) { best = d; spot = i; } });
+  const d = best - SHAFT_R;
+  for (const [r, s] of RINGS) if (d <= r) return { spot, score: s, x: d <= X_R, d: best };
+  return { spot: -1, score: 0, x: false, d: best };
+}
+
+// More than one arrow in a spot: only the lowest one counts.
+export function scoreEnd(arrows) {
+  const out = arrows.map(a => ({ ...a, counts: true }));
+  for (let s = 0; s < 3; s++) {
+    const same = out.filter(a => a.spot === s).sort((a, b) => a.score - b.score || a.x - b.x);
+    same.slice(1).forEach(a => { a.counts = false; });
+  }
+  const live = out.filter(a => a.counts);
+  return { arrows: out, total: live.reduce((t, a) => t + a.score, 0), xs: live.filter(a => a.x).length };
+}
+
+// ---------- 3D animals ----------
+// vital: {x,y,r12,r10,r8} in the animal's side view
+export function scoreAnimal(vital, x, y) {
+  const d = Math.hypot(x - vital.x, y - vital.y) - SHAFT_R;
+  return d <= vital.r12 ? 12 : d <= vital.r10 ? 10 : d <= vital.r8 ? 8 : 5;
+}
+
+// ---------- phone direction ----------
+// Quaternions are [x,y,z,w] and turn phone axes (x right, y top of phone, z out of the screen)
+// into world axes (y up).
+export const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+export const qinv = q => [-q[0], -q[1], -q[2], q[3]];
+export const qrot = (q, v) => qmul(qmul(q, [v[0], v[1], v[2], 0]), qinv(q)).slice(0, 3);
+export const qaxis = (ax, a) => { const s = Math.sin(a / 2); return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(a / 2)]; };
+const qnorm = q => { const l = Math.hypot(...q) || 1; return q.map(v => v / l); };
+export function qslerpish(a, b, t) { // good for the small steps used here
+  const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+  return qnorm(a.map((v, i) => v + (b[i] * s - v) * t));
+}
+// rotation vector (radians) that carries a to b, in the phone's own axes
+export function qdelta(a, b) {
+  let d = qmul(qinv(a), b); if (d[3] < 0) d = d.map(v => -v);
+  const s = Math.hypot(d[0], d[1], d[2]), k = s < 1e-9 ? 2 : 2 * Math.atan2(s, d[3]) / s;
+  return [d[0] * k, d[1] * k, d[2] * k];
+}
+const D2R = Math.PI / 180;
+export function phoneQuat(alpha, beta, gamma) { // from the browser's deviceorientation angles, in degrees
+  const z = qaxis([0, 0, 1], alpha * D2R), x = qaxis([1, 0, 0], beta * D2R), y = qaxis([0, 1, 0], gamma * D2R);
+  return qmul(qaxis([1, 0, 0], -Math.PI / 2), qmul(qmul(z, x), y));
+}
+
+// Browsers round the phone's angles to about 0.1 degree, which is 3 cm at 20 yards. The gyroscope
+// fills in the fine movement; the rounded angles stop it drifting.
+export class AimFusion {
+  constructor() { this.q = null; this.abs = null; this.useGyro = true; this.agree = 0; this.moved = 0; this.prevAbs = null; this.turn = [0, 0, 0]; }
+  angles(alpha, beta, gamma) {
+    this.abs = phoneQuat(alpha, beta, gamma); this.q ??= this.abs;
+    if (!this.prevAbs) { this.prevAbs = this.abs; this.turn = [0, 0, 0]; return; }
+    // check on bigger turns that the gyroscope axes match this phone; if not, do without it
+    const d = qdelta(this.prevAbs, this.abs);
+    if (len(d) > 0.07) { if (len(this.turn) > 0.01) { this.agree += dot(norm(d), norm(this.turn)); this.moved++; } this.prevAbs = this.abs; this.turn = [0, 0, 0]; if (this.moved >= 8) { this.useGyro = this.agree / this.moved > 0.5; this.moved = this.agree = 0; } }
+  }
+  // rate: degrees per second about the phone's x,y,z, or null
+  step(rate, dt) {
+    if (!this.q || !(dt > 0)) return this.q;
+    if (rate) {
+      const r = rate.map(v => v * D2R * dt); this.turn = add(this.turn, r);
+      if (this.useGyro) this.q = qmul(this.q, qaxis(norm(r), len(r)));
+    }
+    const off = len(qdelta(this.q, this.abs));
+    const tau = off > 0.09 ? 0.02 : rate && this.useGyro ? 0.5 : 0.09;
+    // Within the rounding error the angles say nothing new, so leave the pin alone instead of letting it creep.
+    const pull = rate && this.useGyro ? Math.max(0, off - 0.0013) / (off || 1) : 1;
+    return this.q = qslerpish(this.q, this.abs, (1 - Math.exp(-dt / tau)) * pull);
+  }
+}
+
+// ---------- release detection ----------
+// A shot = the bow is held steady on target, then suddenly jolts. Drawing, letting down and
+// walking about are gentle or unsteady, so they do not fire.
+export class ReleaseDetector {
+  constructor(threshold = 25) { this.threshold = threshold; this.reset(); }
+  reset() { this.h = []; this.steady = 0; this.armedUntil = -1; this.block = -1; this.t = null; }
+  get armed() { return this.t != null && this.armedUntil >= this.t; }
+  // s: {t seconds, acc m/s² without gravity, dir, up, onTarget}; returns null or {jolt, dir, up}
+  push(s) {
+    if (this.t != null && s.t - this.t > 0.25) this.reset();
+    const dt = this.t == null ? 0 : s.t - this.t; this.t = s.t;
+    this.h.push(s); while (this.h[0].t < s.t - 0.6) this.h.shift();
+    if (s.t < this.block) return null;
+    if (this.armed && s.acc > this.threshold) {
+      this.block = s.t + 1.2; this.armedUntil = -1; this.steady = 0;
+      return { jolt: s.acc, ...this.before(s.t - 0.08) };
+    }
+    const old = this.h.find(q => q.t >= s.t - 0.15), turn = s.t - old.t > 0.05 ? angleBetween(s.dir, old.dir) / (s.t - old.t) : 99;
+    if (s.onTarget && turn < 9 && s.acc < this.threshold) { this.steady += dt; if (this.steady > 0.4) this.armedUntil = s.t + 0.25; }
+    else this.steady = 0;
+    return null;
+  }
+  before(t) { // aim just before the release shook the phone
+    const a = this.h.filter(s => s.t <= t).slice(-3); if (!a.length) a.push(this.h[0]);
+    const avg = k => norm(a.reduce((q, s) => add(q, s[k]), [0, 0, 0]));
+    return { dir: avg('dir'), up: avg('up') };
+  }
+}
+
+// ---------- repeatable random numbers and noise ----------
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const h2 = (x, y, s) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+export function noise(x, y, s = 0) {
+  const X = Math.floor(x), Y = Math.floor(y), f = t => t * t * (3 - 2 * t), u = f(x - X), v = f(y - Y);
+  const a = h2(X, Y, s), b = h2(X + 1, Y, s), c = h2(X, Y + 1, s), d = h2(X + 1, Y + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export const fbm = (x, y, s) => (noise(x, y, s) + noise(x * 2.1, y * 2.1, s + 1) * 0.5 + noise(x * 4.3, y * 4.3, s + 2) * 0.25) / 1.75;
+export const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---------- mountain course ----------
+export const COURSES = {
+  warmup: { name: 'Foothills', min: 15, max: 40, slope: 8 },
+  mid: { name: 'Ridge', min: 30, max: 70, slope: 16 },
+  long: { name: 'Summit', min: 40, max: 100, slope: 22 },
+};
+const BIG = ['elk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail'];
+const ALL = ['whitetail', 'elk', 'bear', 'boar', 'bighorn', 'bison', 'coyote', 'turkey', 'bigfoot'];
+
+export function makeCourse(id, count, seed) {
+  const c = COURSES[id], R = rng(seed), out = [];
+  let prev = '';
+  for (let i = 0; i < count; i++) {
+    const yards = Math.round(c.min + R() * (c.max - c.min));
+    const pool = (yards > 55 ? BIG : ALL).filter(a => a !== prev);
+    const animal = prev = pool[Math.floor(R() * pool.length)];
+    const ang = (R() * 2 - 1) * c.slope * Math.PI / 180;
+    out.push({ yards, animal, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD,
+      yaw: (R() * 2 - 1) * 0.45 + (R() < 0.5 ? Math.PI : 0), seed: Math.floor(R() * 1e6) });
+  }
+  return out;
+}
+
+// Ground height. The lane from archer to target always stays below a straight line between them.
+export function groundHeight(st, x, z) {
+  const u = -z / st.run, R = st.rise;
+  let y;
+  if (u <= 0) y = -u * st.run * -0.05 * Math.sign(R || 1);
+  else if (u <= 1) y = R * u - 0.05 * st.run * 4 * u * (1 - u) * smooth(1.5, 9, -z);
+  else y = R + (u - 1) * st.run * (0.12 + Math.max(0, R / st.run) * 0.8);
+  const side = smooth(3.5, 32, Math.abs(x));
+  const tilt = (h2(st.seed, 1, 5) - 0.5) * 0.7;
+  return y + side * ((fbm(x / 28, z / 28, st.seed) - 0.35) * 16 + x * tilt);
+}

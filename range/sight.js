@@ -1,0 +1,116 @@
+// The bow sight: pin layouts, sizes and housings, drawn to true scale as seen through a peep.
+import { sightElevation, launchArrow, add, norm, dot } from './core.js';
+
+export const PINS = { v1: ['Single pin, vertical', 1], v3: ['3-pin, vertical', 3], h1: ['Single pin, horizontal', 1], h3: ['3-pin, horizontal', 3], h4: ['4-pin, horizontal', 4] };
+export const PIN_SIZES = [0.019, 0.015, 0.010];                 // inches
+export const COLORS = { green: '#4dff3a', red: '#ff3426', yellow: '#ffe62e', orange: '#ff8a1c', blue: '#38b6ff' };
+export const RINGS = { green: '#7dff2e', orange: '#ff7a1a', white: '#f2f2ea', black: '#23262a' };
+export const HOUSINGS = { slim: 'Slim', hunter: 'Hunter', target: 'Target' };
+export const SIGHT_DEFAULT = { pins: 'v1', size: 0.019, colors: ['green', 'yellow', 'red', 'green'], top: 20, gap: 10, housing: 'hunter', ring: 'green', dia: 1.75, peep: 0.1875, lens: 1, side: 'right' };
+
+const REACH = 30;                                               // inches from eye to sight at full draw
+const DEG = 180 / Math.PI;
+
+// Everything the shot and the drawing need. Offsets are parts of the housing's inside radius, up is +.
+export function sightInfo(c, speed) {
+  const n = PINS[c.pins][1], yards = Array.from({ length: n }, (_, i) => c.top + i * c.gap);
+  if (n === 1) yards[0] = 20;
+  const elev = yards.map(y => sightElevation(y, speed)), mid = (elev[0] + elev[n - 1]) / 2, half = Math.atan(c.dia / 2 / REACH);
+  const spread = Math.max(...elev.map(e => Math.abs(e - mid))) / half;
+  const lens = [1, 2, 4].filter(m => m <= c.lens && (m === 1 || spread * m < 0.62)).pop();   // strong lenses would push pins out of view
+  return { n, yards, elev, mid, half, lens, offsets: elev.map(e => -Math.tan(e - mid) / Math.tan(half) * lens), last: yards[n - 1],
+    fov: 2 * half * DEG, peepRatio: Math.max(1.12, c.peep / c.dia * 11.4) };
+}
+// The whole sight can slide: `dial` is the distance the lowest pin is set for.
+export const launchElevation = (s, dial, speed) => s.mid + sightElevation(dial, speed) - s.elev[s.n - 1];
+// Launch the arrow for a bow pointing along `axis` with its top toward `up`.
+// Normally it goes exactly where the pin for this distance is pointing, tilted bow or not.
+// realCant: a tilted bow throws the arrow to the low side, as it does in real life.
+export function launchFrom(s, dial, speed, eye, axis, up, yards, realCant) {
+  const L = launchElevation(s, dial, speed);
+  if (realCant) return launchArrow(eye, axis, up, L, speed);
+  const want = sightElevation(yards, speed), over = s.elev.map(e => L + e - s.mid);          // arrow angle above each pin's line
+  let i = 0; over.forEach((o, k) => { if (Math.abs(o - want) < Math.abs(over[i] - want)) i = k; });
+  axis = norm(axis); const u = norm(add(up, axis, -dot(up, axis))), a = s.elev[i] - s.mid;    // pin i sits this far below the axis
+  return launchArrow(eye, add(axis.map(v => v * Math.cos(a)), u, -Math.sin(a)), [0, 1, 0], over[i], speed);
+}
+// Dial that makes the top pin right for `yards`.
+export function dialForTop(s, yards, speed) {
+  if (s.n === 1) return yards; const want = sightElevation(yards, speed) + s.elev[s.n - 1] - s.elev[0]; let lo = 14, hi = 200;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; sightElevation(m, speed) < want ? lo = m : hi = m; } return lo;
+}
+// What the auto sight does for a distance, and which pin to use.
+export function autoDial(s, yards) {
+  if (s.n === 1) return { dial: yards, tip: 'Set for you' };
+  if (yards > s.last) return { dial: yards, tip: `Bottom pin, set to ${Math.round(yards)}` };
+  let i = s.yards.findIndex(y => y >= yards - 1.5);
+  if (yards < s.yards[0] - 1.5) return { dial: s.last, tip: `Top pin, hold a little low` };
+  return { dial: s.last, tip: Math.abs(s.yards[i] - yards) <= 1.5 ? `Use your ${s.yards[i]} pin` : `Between ${s.yards[i - 1]} and ${s.yards[i]} pins` };
+}
+
+const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; };
+const ringPath = (g, x, y, r1, r0) => { g.beginPath(); g.arc(x, y, r1, 0, 7); g.arc(x, y, r0, 7, 0, true); };
+
+export const VIAL = { y: -0.83, w: 0.40, h: 0.115 };            // level, in housing radii
+
+// Draws the sight centred at x,y with inside radius R pixels. withPeep adds the dark peep ring.
+export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } = {}) {
+  const m = c.side === 'right' ? 1 : -1, P = (a, b) => [x + a * R * m, y - b * R];
+  g.save(); g.lineCap = 'round';
+  const wall = { slim: 0.055, hunter: 0.10, target: 0.075 }[c.housing], ring = c.ring === 'black' ? null : RINGS[c.ring];
+  const r1 = R * (1 + wall);
+  // bracket to the bow, behind the housing
+  const bar = g.createLinearGradient(0, y - R * 0.12, 0, y + R * 0.12); bar.addColorStop(0, '#4a4e53'); bar.addColorStop(0.3, '#2a2d31'); bar.addColorStop(1, '#101214');
+  g.fillStyle = bar; const bx = [P(1.02, 0)[0], P(1.75, 0)[0]]; g.fillRect(Math.min(...bx), y - R * 0.1, Math.abs(bx[1] - bx[0]), R * 0.2);
+  g.fillStyle = '#0b0c0d'; for (const a of [1.24, 1.42]) { g.beginPath(); g.arc(...P(a, 0), R * 0.035, 0, 7); g.fill(); }
+  // outside of the housing
+  if (c.housing === 'hunter') { // guard with the coiled fiber on top
+    g.fillStyle = '#16181b'; g.beginPath(); g.arc(x, y, R * 1.21, Math.PI * 1.17, Math.PI * 1.83); g.arc(x, y, R * 1.02, Math.PI * 1.83, Math.PI * 1.17, true); g.fill();
+    [...new Set(c.colors.slice(0, s.n))].forEach((k, i, all) => { for (let q = 0; q < 6 / all.length; q++) { g.strokeStyle = COLORS[k]; g.globalAlpha = 0.85; g.lineWidth = R * 0.009; g.beginPath(); g.arc(x, y, R * (1.118 + (i * 6 / all.length + q) * 0.0135), Math.PI * 1.2, Math.PI * 1.8); g.stroke(); } }); g.globalAlpha = 1;
+  }
+  const body = g.createLinearGradient(x - R, y - R, x + R, y + R); body.addColorStop(0, '#5a5f65'); body.addColorStop(0.35, '#2b2e32'); body.addColorStop(0.7, '#17191b'); body.addColorStop(1, '#3a3e43');
+  g.fillStyle = body; ringPath(g, x, y, r1, R); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = R * 0.007; g.beginPath(); g.arc(x, y, r1 - R * 0.006, Math.PI * 1.02, Math.PI * 1.7); g.stroke();
+  if (c.housing === 'target') { g.strokeStyle = '#0c0d0e'; g.lineWidth = R * 0.012; for (const k of [0.025, 0.05]) { g.beginPath(); g.arc(x, y, R * (1 + k), 0, 7); g.stroke(); } }
+  if (c.housing === 'hunter') { g.fillStyle = '#0a0b0c'; for (const a of [0.35, 2.75, 3.6, 5.8]) { g.beginPath(); g.arc(x + Math.cos(a) * R * 1.05, y + Math.sin(a) * R * 1.05, R * 0.026, 0, 7); g.fill(); } }
+  if (ring) { // bright ring you line up inside the peep
+    g.strokeStyle = shade(ring, -0.35); g.lineWidth = R * 0.05; g.beginPath(); g.arc(x, y, R * 1.018, 0, 7); g.stroke();
+    g.strokeStyle = ring; g.lineWidth = R * 0.03; g.beginPath(); g.arc(x, y, R * 1.018, 0, 7); g.stroke();
+  }
+  const inner = g.createRadialGradient(x, y, R * 0.93, x, y, R); inner.addColorStop(0, 'rgba(0,0,0,0)'); inner.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = inner; ringPath(g, x, y, R, R * 0.9); g.fill();
+  if (s.lens > 1) { g.strokeStyle = 'rgba(190,220,255,.35)'; g.lineWidth = R * 0.012; g.beginPath(); g.arc(x, y, R * 0.975, Math.PI * 1.1, Math.PI * 1.6); g.stroke(); }
+
+  // pins: true diameter, so .010 really does cover about half as much as .019
+  const pr = c.size / c.dia, vertical = c.pins[0] === 'v';
+  const metal = (x0, y0, x1, y1) => { const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#6b7178'); q.addColorStop(0.45, '#2c3035'); q.addColorStop(1, '#0f1113'); return q; };
+  if (vertical) {
+    const top = s.offsets[0], w0 = pr * 0.95, w1 = Math.max(0.03, pr * 2.4), base = VIAL.y + VIAL.h / 2;
+    g.fillStyle = metal(x - w1 * R, 0, x + w1 * R, 0); g.beginPath(); g.moveTo(...P(-w0, top)); g.lineTo(...P(w0, top)); g.lineTo(...P(w0, s.offsets[s.n - 1] - 0.12)); g.lineTo(...P(w1, base + 0.1)); g.lineTo(...P(w1 * 2.6, base)); g.lineTo(...P(-w1 * 2.6, base)); g.lineTo(...P(-w1, base + 0.1)); g.lineTo(...P(-w0, s.offsets[s.n - 1] - 0.12)); g.closePath(); g.fill();
+  }
+  s.offsets.forEach((o, i) => {
+    const col = COLORS[c.colors[i]], [dx, dy] = P(0, o);
+    if (!vertical) {
+      const w0 = pr * 0.95, w1 = Math.max(0.026, pr * 2), end = Math.sqrt(1 - o * o) + 0.01;
+      g.fillStyle = metal(0, dy - w1 * R, 0, dy + w1 * R); g.beginPath(); g.moveTo(...P(0, o + w0)); g.lineTo(...P(0.2, o + w0)); g.lineTo(...P(0.42, o + w1)); g.lineTo(...P(end, o + w1)); g.lineTo(...P(end, o - w1)); g.lineTo(...P(0.42, o - w1)); g.lineTo(...P(0.2, o - w0)); g.lineTo(...P(0, o - w0)); g.closePath(); g.fill();
+      g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = Math.max(1, pr * R * 0.7); g.beginPath(); g.moveTo(...P(0.36, o)); g.lineTo(...P(end - 0.03, o)); g.stroke(); g.globalAlpha = 1;
+    }
+    const glow = g.createRadialGradient(dx, dy, 0, dx, dy, pr * R * 2.2); glow.addColorStop(0, col); glow.addColorStop(0.45, col + '55'); glow.addColorStop(1, col + '00');
+    g.fillStyle = glow; g.beginPath(); g.arc(dx, dy, pr * R * 2.2, 0, 7); g.fill();
+    g.fillStyle = '#0a0b0c'; g.beginPath(); g.arc(dx, dy, pr * R * 1.12, 0, 7); g.fill();
+    g.fillStyle = col; g.beginPath(); g.arc(dx, dy, pr * R, 0, 7); g.fill();
+    g.fillStyle = shade(col, 0.65); g.beginPath(); g.arc(dx, dy, pr * R * 0.45, 0, 7); g.fill();
+  });
+
+  // level
+  const [vx, vy] = [x, y - VIAL.y * R], vw = VIAL.w * R, vh = VIAL.h * R;
+  g.fillStyle = '#1b1d20'; g.beginPath(); g.roundRect(vx - vw * 0.62, vy - vh * 0.72, vw * 1.24, vh * 1.44, vh * 0.3); g.fill();
+  const liq = g.createLinearGradient(0, vy - vh / 2, 0, vy + vh / 2); liq.addColorStop(0, '#f1ff9a'); liq.addColorStop(0.35, '#c8ee2c'); liq.addColorStop(1, '#6f8f10'); g.fillStyle = liq; g.beginPath(); g.roundRect(vx - vw / 2, vy - vh / 2, vw, vh, vh / 2); g.fill();
+  if (bubble) { g.fillStyle = 'rgba(248,255,214,.9)'; g.beginPath(); g.ellipse(vx, vy, vh * 0.55, vh * 0.4, 0, 0, 7); g.fill(); g.strokeStyle = '#4a5f08'; g.lineWidth = R * 0.006; g.stroke(); }
+  g.fillStyle = '#111'; for (const k of [-1, 1]) g.fillRect(vx + k * vh * 0.68 - R * 0.006, vy - vh / 2, R * 0.012, vh);
+
+  if (withPeep) { // out-of-focus peep: hard to see an edge, like the real thing
+    const a = s.peepRatio * R, b = a * 1.34, q = g.createRadialGradient(x, y, a * 0.95, x, y, b);
+    [[0, 'rgba(6,7,7,0)'], [0.13, 'rgba(6,7,7,.75)'], [0.24, 'rgba(6,7,7,1)'], [0.62, 'rgba(10,11,11,1)'], [1, 'rgba(6,7,7,0)']].forEach(e => q.addColorStop(...e)); g.fillStyle = q; ringPath(g, x, y, b, a * 0.94); g.fill();
+  }
+  g.restore();
+}

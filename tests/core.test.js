@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as K from '../range/core.js';
+import * as T from '../range/sight.js';
+
+const fly = (yards, rise, sight, up = [0, 1, 0], speed = 85) => {
+  const los = yards * K.YD, tgt = [0, rise, -Math.sqrt(los * los - rise * rise)];
+  const a = K.launchArrow([0, 0, 0], tgt, up, K.sightElevation(sight, speed), speed);
+  while (a.p[2] > tgt[2]) { a.prev = a.p; K.stepArrow(a, K.STEP); }
+  const t = (tgt[2] - a.prev[2]) / (a.p[2] - a.prev[2]);
+  return [a.prev[0] + (a.p[0] - a.prev[0]) * t, a.prev[1] + (a.p[1] - a.prev[1]) * t - rise];
+};
+
+test('arrow hits the dot at the distance the sight is set for', () => {
+  for (const y of [15, 20, 40, 70, 100]) { const [x, h] = fly(y, 0, y); assert.ok(Math.hypot(x, h) < 0.004, `${y} yd: ${h}`); }
+});
+test('wrong sight setting misses the right way', () => {
+  assert.ok(fly(50, 0, 40)[1] < -0.2); assert.ok(fly(30, 0, 40)[1] > 0.1);
+});
+test('slope-corrected distance works uphill and down', () => {
+  for (const r of [25, -25]) { const h = fly(80, r, K.shootFor(80, r))[1]; assert.ok(Math.abs(h) < 0.12, `rise ${r}: ${h}`); }
+});
+test('canting the bow right sends the arrow right', () => assert.ok(fly(60, 0, 60, [0.2, 1, 0])[0] > 0.1));
+
+test('indoor rings and line cutters', () => {
+  const [sx, sy] = K.SPOTS[0], at = d => K.scoreIndoor(sx + d, sy);
+  assert.deepEqual([at(0).score, at(0).x], [10, true]);
+  assert.deepEqual([at(0.018).score, at(0.018).x], [10, false]);
+  assert.equal(at(0.0245).score, 10); assert.equal(at(0.0248).score, 9);
+  assert.equal(at(0.09).score, 6); assert.equal(K.scoreIndoor(0.5, 0.5).score, 0);
+});
+test('two arrows in one spot: the higher one is lost', () => {
+  const r = K.scoreEnd([{ spot: 0, score: 10, x: true }, { spot: 0, score: 8, x: false }, { spot: 1, score: 9, x: false }]);
+  assert.equal(r.total, 17); assert.equal(r.xs, 0);
+});
+test('animal scoring', () => {
+  const v = { x: 0, y: 0, r12: 0.02, r10: 0.08, r8: 0.14 };
+  assert.deepEqual([0, 0.05, 0.12, 0.3].map(x => K.scoreAnimal(v, x, 0)), [12, 10, 8, 5]);
+});
+
+const hold = t => ({ yaw: 0.004 * Math.sin(t * 5), pitch: 0.003 * Math.sin(t * 7), acc: 0.4 });
+const release = (t, t0, m) => t > t0 ? { ...m, acc: 60 * Math.exp(-(t - t0) * 30), pitch: m.pitch - 0.2 * Math.min(1, (t - t0) * 20) } : m;
+function run(motion, { hz = 60, secs = 4, onTarget = true } = {}) {
+  const d = new K.ReleaseDetector(25), hits = [];
+  for (let i = 0; i < secs * hz; i++) {
+    const t = i / hz, m = motion(t);
+    const h = d.push({ t, acc: m.acc, dir: K.norm([Math.sin(m.yaw || 0), Math.sin(m.pitch || 0), -1]), up: [0, 1, 0], onTarget });
+    if (h) hits.push({ t, ...h });
+  }
+  return hits;
+}
+for (const hz of [50, 60, 100]) test(`release fires once, with the aim from before the jolt (${hz} Hz)`, () => {
+  const h = run(t => release(t, 2, hold(t)), { hz });
+  assert.equal(h.length, 1); assert.ok(h[0].t < 2.05); assert.ok(Math.abs(h[0].dir[1] - 0.003 * Math.sin(1.93 * 7)) < 0.002);
+});
+test('holding, a gentle let-down and swinging the bow about do not fire', () => {
+  assert.equal(run(hold).length, 0);
+  assert.equal(run(t => t > 2 ? { ...hold(t), acc: 12, pitch: -0.5 * (t - 2) } : hold(t)).length, 0);
+  assert.equal(run(t => ({ yaw: Math.sin(t * 6), acc: 20 + 20 * Math.sin(t * 9) })).length, 0);
+});
+test('a jolt while pointing away from the target does not fire', () => assert.equal(run(t => release(t, 2, hold(t)), { onTarget: false }).length, 0));
+
+test('phone angles: upright phone looks level, tilts the right way', () => {
+  const near = (a, b) => assert.ok(Math.hypot(...K.sub(a, b)) < 1e-9, `${a} vs ${b}`);
+  const back = q => K.qrot(q, [0, 0, -1]), top = q => K.qrot(q, [0, 1, 0]);
+  near(back(K.phoneQuat(0, 90, 0)), [0, 0, -1]); near(top(K.phoneQuat(0, 90, 0)), [0, 1, 0]);
+  near(back(K.phoneQuat(0, 0, 0)), [0, -1, 0]);              // flat on a table: camera faces the floor
+  near(back(K.phoneQuat(90, 90, 0)), [-1, 0, 0]);            // turned a quarter left
+  assert.ok(back(K.phoneQuat(0, 100, 0))[1] > 0.1);          // leaned back: aims up
+});
+for (const still of [false, true]) test(`aim moves smoothly despite rounded phone angles (${still ? 'dead still after moving' : 'swaying'})`, () => {
+  const f = new K.AimFusion(), r1 = v => Math.round(v * 10) / 10, dt = 1 / 60, errs = [];
+  const at = t => { if (still) t = Math.min(t, 2.03); return [20 + 1.1 * Math.sin(t * 2), 88 + 0.7 * Math.sin(t * 3.1), 3 + 0.4 * Math.sin(t)]; };
+  for (let i = 0; i < 900; i++) {
+    const t = i * dt, now = K.phoneQuat(...at(t)); f.angles(...at(t).map(r1));
+    f.step(i ? K.qdelta(K.phoneQuat(...at(t - dt)), now).map(v => r1(v / dt * 57.29578)) : null, dt);
+    if (t > 3) errs.push(K.sub(K.qrot(f.q, [0, 0, -1]), K.qrot(now, [0, 0, -1])).map(v => v * 57.29578));
+  }
+  const creep = Math.max(...errs.slice(15).map((e, i) => K.len(K.sub(e, errs[i])))), off = Math.max(...errs.map(K.len));
+  assert.ok(creep < 0.015 && off < 0.12 && f.useGyro, `false movement in a quarter second ${creep}, offset ${off}`);
+});
+test('a phone with odd gyroscope axes falls back to its angles', () => {
+  const f = new K.AimFusion(), at = t => [40 * Math.sin(t * 2), 90 + 20 * Math.sin(t * 3), 0], dt = 1 / 60;
+  for (let i = 1; i < 900; i++) { const now = K.phoneQuat(...at(i * dt)); f.angles(...at(i * dt)); const r = K.qdelta(K.phoneQuat(...at((i - 1) * dt)), now).map(v => -v / dt * 57.3); f.step(r, dt); }
+  assert.equal(f.useGyro, false);
+});
+test('course: distances in range and a clear shot to every target', () => {
+  for (const id in K.COURSES) for (const s of K.makeCourse(id, 25, 42)) {
+    const c = K.COURSES[id]; assert.ok(s.yards >= c.min && s.yards <= c.max);
+    assert.ok(Math.abs(K.groundHeight(s, 0, 0)) < 1e-9); assert.ok(Math.abs(K.groundHeight(s, 0, -s.run) - s.rise) < 1e-6);
+    for (let u = 0.02; u < 0.98; u += 0.02) for (const x of [-1, 0, 1]) assert.ok(K.groundHeight(s, x * u, -u * s.run) < 1.3 + (s.rise + 0.4 - 1.3) * u, `${id} blocked`);
+  }
+});
+
+test('every pin hits dead on at its own distance, in every layout', () => {
+  for (const pins in T.PINS) for (const speed of [67, 85, 97.5]) for (const lens of [1, 2, 4]) {
+    const c = { ...T.SIGHT_DEFAULT, pins, lens }, s = T.sightInfo(c, speed);
+    s.yards.forEach((y, i) => { // tilt the bow so pin i covers a target level with the eye
+      const up = -Math.atan(s.offsets[i] / s.lens * Math.tan(s.half)), a = T.launchFrom(s, s.last, speed, [0, 0, 0], [0, Math.sin(up), -Math.cos(up)], [0, 1, 0], y, false); let q;
+      while (-a.p[2] < y * K.YD) { q = a.p; K.stepArrow(a, K.STEP); }
+      const f = (y * K.YD + q[2]) / (q[2] - a.p[2]), h = q[1] + (a.p[1] - q[1]) * f; assert.ok(Math.abs(h) < 0.0035, `${pins} ${y} yd: ${h}`); assert.ok(Math.abs(s.offsets[i]) < 0.75);
+    });
+    assert.ok(s.offsets.every((o, i) => !i || o < s.offsets[i - 1]), 'longer pins sit lower');
+  }
+});
+test('indoor: the top pin can be set to 20 yards', () => {
+  const s = T.sightInfo({ ...T.SIGHT_DEFAULT, pins: 'h3', top: 30 }, 85), d = T.dialForTop(s, 20, 85);
+  assert.ok(Math.abs(T.launchElevation(s, d, 85) - s.mid + s.elev[0] - K.sightElevation(20, 85)) < 1e-5);
+});
+test('auto sight names the right pin', () => {
+  const s = T.sightInfo({ ...T.SIGHT_DEFAULT, pins: 'h3' }, 85);
+  assert.equal(T.autoDial(s, 30).tip, 'Use your 30 pin'); assert.equal(T.autoDial(s, 35).tip, 'Between 30 and 40 pins'); assert.deepEqual(T.autoDial(s, 62), { dial: 62, tip: 'Bottom pin, set to 62' });
+});
+
+test('tilted bow: arrow still lands where the pin points, within 3 mm; realistic mode drifts to the low side', () => {
+  for (const pins in T.PINS) for (const deg of [-20, -5, 0, 5, 20]) {
+    const s = T.sightInfo({ ...T.SIGHT_DEFAULT, pins }, 85), t = deg / 57.29578;
+    s.yards.forEach((y, i) => {
+      const up = [Math.sin(t), Math.cos(t), 0], D = y * K.YD, low = s.elev[i] - s.mid;      // put pin i on a point straight ahead
+      const axis = K.norm([Math.tan(low) * up[0], Math.tan(low) * up[1], -1]), u = K.norm(K.add(up, axis, -K.dot(up, axis)));
+      const land = real => { const a = T.launchFrom(s, s.last, 85, [0, 0, 0], axis, u, y, real); let q; while (-a.p[2] < D) { q = a.p; K.stepArrow(a, K.STEP); } const f = (D + q[2]) / (q[2] - a.p[2]); return [q[0] + (a.p[0] - q[0]) * f, q[1] + (a.p[1] - q[1]) * f]; };
+      const [x, h] = land(false); assert.ok(Math.hypot(x, h) < 0.003, `${pins} ${y} yd at ${deg}: ${x}, ${h}`);
+      if (deg) assert.ok(Math.sign(land(true)[0]) === Math.sign(deg));
+    });
+  }
+});
