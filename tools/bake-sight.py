@@ -76,8 +76,11 @@ T = .019 / 1.75
 def post(prof, m):   # flat blade with softened edges: (y, half width, half depth)
     n = 24; v = [(w * math.copysign(abs(math.cos(t)) ** .5, math.cos(t)), y, -.25 + d * math.copysign(abs(math.sin(t)) ** .5, math.sin(t))) for y, w, d in prof for t in [j / n * 2 * math.pi for j in range(n)]]
     return add('post', v, [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(prof) - 1) for j in range(n)] + [tuple(range(n))[::-1]], m)
-layers['post'] = [post([(T * 1.25, T * .7, T * .7), (T * 1.1, T * 1.15, T), (0, T * 1.3, T * 1.2), (-.10, T * 1.3, T * 1.6), (-.16, T * 2.0, T * 3), (-.55, T * 2.7, T * 4), (-1.38, T * 3.8, T * 5)], bead)]
-a = post([(T * 1.25, T * .7, T * .7), (T * 1.1, T * 1.15, T), (0, T * 1.3, T * 1.2), (-.22, T * 1.3, T * 1.3), (-.34, T * 2.1, T * 2.4), (-1.1, T * 2.1, T * 2.4)], bead); a.rotation_euler = (0, 0, math.pi / 2); layers['arm'] = [a]
+# thin blades of the same black metal as the housing. The fiber runs inside, out of sight, and only its end shows, drawn by the app
+pin = mat('pin', (.026, .027, .029), .42, 1, coat=.1, bump=('noise', 420, .0010))
+cap = [(T * 1.42 * math.sin(q * .314), T * 1.42 * math.cos(q * .314)) for q in range(1, 6)]   # a round sleeve about the fiber's end
+layers['post'] = [post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.3, T * 1.4), (-.05, T * 1.02, T * 2), (-.5, T * 1.25, T * 3), (-.62, T * 1.9, T * 4), (-1.38, T * 2.2, T * 5)], pin)]
+a = post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.3, T * 1.4), (-.05, T * 1.02, T * 1.6), (-.55, T * 1.15, T * 2.2), (-.68, T * 1.7, T * 3), (-1.1, T * 1.7, T * 3)], pin); a.rotation_euler = (0, 0, math.pi / 2); layers['arm'] = [a]
 
 cam = bpy.data.cameras.new('eye'); cam.type = 'PERSP'; cam.sensor_width = 36; cam.lens = 36 * 34.3 / (2 * VIEW); cam.clip_end = 200; eye = bpy.data.objects.new('eye', cam); eye.location = (0, 0, 34.3); sc.collection.objects.link(eye); sc.camera = eye
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; im = t.nodes.new('ShaderNodeTexEnvironment'); im.image = bpy.data.images.load(HDR); mp = t.nodes.new('ShaderNodeMapping'); tc = t.nodes.new('ShaderNodeTexCoord'); mp.inputs['Rotation'].default_value = (math.pi / 2, 0, math.radians(float(os.environ.get('TURN', 75)))); mp.vector_type = 'POINT'; t.links.new(tc.outputs['Generated'], mp.inputs[0]); t.links.new(mp.outputs[0], im.inputs[0]); t.links.new(im.outputs[0], t.nodes['Background'].inputs[0]); t.nodes['Background'].inputs[1].default_value = float(os.environ.get('LIGHT', 1))
@@ -92,7 +95,7 @@ for name, objs in layers.items():
     # neighbours stay in the scene, unseen, so every part still catches their shadows and reflections
     body = layers[name] if name.startswith('body_') else keep; near = set(body) | set(layers['ring']) | set(layers['level'])
     for l in layers.values():
-        for o in l: o.hide_render = not (o in objs or (o in near and name not in ('post', 'arm'))); o.visible_camera = o in objs
+        for o in l: o.hide_render = not (o in objs or (o in near and not name.startswith(('post', 'arm')))); o.visible_camera = o in objs
     for o in objs: o.hide_render = False; o.visible_camera = True
     if name.startswith('body_'):
         for o in layers['ring'] + layers['level']: o.visible_camera = False

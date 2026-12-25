@@ -165,7 +165,7 @@ test('target pictures can be read when the web host passes them on from another 
 });
 
 test('sight: every rendered part is there', () => {
-  for (const n of ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm']) assert.ok(readFileSync(new URL(`../range/sight/${n}.webp`, import.meta.url)).length > 5000, n);
+  for (const n of ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm']) assert.ok(readFileSync(new URL(`../range/sight/${n}.webp`, import.meta.url)).length > 1000, n);
 });
 test('photographed places: pictures there, light measured, ground rising into view, shots within the lane', () => {
   for (const c of Object.values(K.COURSES)) for (const k of c.spots ?? []) { const p = REAL[k]; for (const x of ['', '_b', '_c']) assert.equal(readFileSync(new URL(`../range/photo/${k}${x}.webp`, import.meta.url)).toString('latin1', 8, 12), 'WEBP');

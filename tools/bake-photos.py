@@ -40,7 +40,7 @@ def sharpen(src, k, M):
                 with torch.inference_mode(): o = M(t[:, :, y0:y1, z0:z1])[0].permute(1, 2, 0).numpy()
                 out[y * 4:ye * 4, z * 4:ze * 4] = (np.clip(o[(y - y0) * 4:(ye - y0) * 4, (z - z0) * 4:(ze - z0) * 4], 0, 1) * 255 + 0.5).astype('uint8')
         np.save(raw, out)
-    out = cv2.resize(np.load(raw), LANE[2:], interpolation=cv2.INTER_AREA).astype('float32') / 255; out = np.clip(out + (out - cv2.GaussianBlur(out, (0, 0), 2.2)) * 0.55, 0, 1)   # bring out the finest detail
+    out = cv2.resize(np.load(raw), LANE[2:], interpolation=cv2.INTER_AREA).astype('float32') / 255; out = np.clip(out + (out - cv2.GaussianBlur(out, (0, 0), 2.2)) * 0.2, 0, 1)   # bring out the finest detail
     v = np.clip(out, 0, 0.993) ** 2.2; v = 0.4 * v / (1 - v)
     low = cv2.GaussianBlur(cv2.resize(v, (W, H), interpolation=cv2.INTER_AREA), (0, 0), 2.5); fix = np.clip((cv2.GaussianBlur(x, (0, 0), 2.5) + 0.004) / (low + 0.004), 0.5, 2)   # keep the photograph's own colours
     v *= cv2.resize(fix, LANE[2:], interpolation=cv2.INTER_LINEAR); f = f'{ROOT}/photo/{k}_c.webp'

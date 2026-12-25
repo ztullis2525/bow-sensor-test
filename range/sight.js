@@ -80,12 +80,11 @@ function drawReal(g, x, y, R, c, s, bubble) {
   // pins, trimmed where the housing wall hides them. thin: a finer fiber sits on a finer pin
   const thin = c.size / PIN_SIZES[0], pr = c.size / c.dia, vertical = c.pins[0] === 'v', top = s.offsets[0], dia = 1.75 / c.dia;
   g.save(); g.beginPath(); g.arc(x, y, R * 0.995, 0, 7); g.clip();
-  if (vertical) put(parts.post, 0, -top * R, thin * dia, 1); else s.offsets.forEach(o => put(parts.arm, 0, -o * R, 1, thin * dia));
-  s.offsets.forEach((o, i) => { const col = COLORS[c.colors[i]], dx = x, dy = y - o * R, q = pr * R;
-    if (!vertical) { const end = Math.sqrt(1 - o * o) - 0.02, line = (w, k, up) => { g.strokeStyle = k; g.lineWidth = Math.max(0.8, w); g.beginPath(); g.moveTo(x + 0.3 * R * m, dy - up); g.lineTo(x + end * R * m, dy - up); g.stroke(); }; line(q * 1.5, shade(col, -0.45), 0); line(q * 1.0, col, q * 0.12); line(q * 0.3, shade(col, 0.6), q * 0.4); }   // the fiber runs along the pin
-    const glow = g.createRadialGradient(dx, dy, q * 0.6, dx, dy, q * 2); glow.addColorStop(0, col + '66'); glow.addColorStop(1, col + '00'); g.fillStyle = glow; g.beginPath(); g.arc(dx, dy, q * 2, 0, 7); g.fill();
-    g.fillStyle = '#0b0c0d'; g.beginPath(); g.arc(dx, dy, q * 1.16, 0, 7); g.fill();   // the end of the fiber: brightest in the middle, darker where it meets the metal
-    const f = g.createRadialGradient(dx - q * 0.15, dy - q * 0.2, 0, dx, dy, q); f.addColorStop(0, shade(col, 0.72)); f.addColorStop(0.45, shade(col, 0.18)); f.addColorStop(0.85, col); f.addColorStop(1, shade(col, -0.45)); g.fillStyle = f; g.beginPath(); g.arc(dx, dy, q, 0, 7); g.fill(); });
+  const wide = thin * dia; if (vertical) put(parts.post, 0, -top * R, wide, 1); else s.offsets.forEach(o => put(parts.arm, 0, -o * R, 1, wide));
+  // the end of each fiber, set in its black sleeve: the strand itself runs inside the metal, out of sight, so only its end shows
+  s.offsets.forEach((o, i) => { const col = COLORS[c.colors[i]], dy = y - o * R, q = pr * R, disc = (k, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, dy, q * k, 0, 7); g.fill(); };
+    if (vertical && i) disc(1.42, '#17181a'); const glow = g.createRadialGradient(x, dy, q, x, dy, q * 1.7); glow.addColorStop(0, col + '38'); glow.addColorStop(1, col + '00'); disc(1.7, glow); disc(1.12, '#08090a');
+    const f = g.createRadialGradient(x, dy, 0, x, dy, q); f.addColorStop(0, shade(col, 0.3)); f.addColorStop(0.6, shade(col, 0.1)); f.addColorStop(0.88, col); f.addColorStop(1, shade(col, -0.5)); disc(1, f); });
   put(parts.level); if (bubble) drawBubble(g, x, y - VIAL.y * R, R); g.restore();
   const under = g.createRadialGradient(x, y, R * 0.955, x, y, R); under.addColorStop(0, 'rgba(0,0,0,0)'); under.addColorStop(1, 'rgba(0,0,0,.4)'); g.fillStyle = under; ringPath(g, x, y, R, R * 0.95); g.fill();
   put(tinted('ring', RINGS[c.ring]));
