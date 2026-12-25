@@ -55,7 +55,7 @@ export function autoDial(s, yards) {
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; };
 const ringPath = (g, x, y, r1, r0) => { g.beginPath(); g.arc(x, y, r1, 0, 7); g.arc(x, y, r0, 7, 0, true); };
 
-export const VIAL = { y: -0.83, w: 0.40, h: 0.115 };            // level, in housing radii
+export const VIAL = { y: -0.82, w: 1.04, h: 0.115 };            // level, in housing radii: it runs from wall to wall
 
 // Draws the sight centred at x,y with inside radius R pixels. withPeep adds the dark peep ring.
 export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } = {}) {
@@ -87,7 +87,7 @@ export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } 
   const pr = c.size / c.dia, vertical = c.pins[0] === 'v';
   const metal = (x0, y0, x1, y1) => { const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#6b7178'); q.addColorStop(0.45, '#2c3035'); q.addColorStop(1, '#0f1113'); return q; };
   if (vertical) {
-    const top = s.offsets[0], w0 = pr * 0.95, w1 = Math.max(0.03, pr * 2.4), base = VIAL.y + VIAL.h / 2;
+    const top = s.offsets[0], w0 = pr * 0.95, w1 = Math.max(0.03, pr * 2.4), base = VIAL.y + VIAL.h / 2 + 0.02;
     g.fillStyle = metal(x - w1 * R, 0, x + w1 * R, 0); g.beginPath(); g.moveTo(...P(-w0, top)); g.lineTo(...P(w0, top)); g.lineTo(...P(w0, s.offsets[s.n - 1] - 0.12)); g.lineTo(...P(w1, base + 0.1)); g.lineTo(...P(w1 * 2.6, base)); g.lineTo(...P(-w1 * 2.6, base)); g.lineTo(...P(-w1, base + 0.1)); g.lineTo(...P(-w0, s.offsets[s.n - 1] - 0.12)); g.closePath(); g.fill();
   }
   s.offsets.forEach((o, i) => {
@@ -104,12 +104,17 @@ export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } 
     g.fillStyle = shade(col, 0.65); g.beginPath(); g.arc(dx, dy, pr * R * 0.45, 0, 7); g.fill();
   });
 
-  // level
-  const [vx, vy] = [x, y - VIAL.y * R], vw = VIAL.w * R, vh = VIAL.h * R;
-  g.fillStyle = '#1b1d20'; g.beginPath(); g.roundRect(vx - vw * 0.62, vy - vh * 0.72, vw * 1.24, vh * 1.44, vh * 0.3); g.fill();
-  const liq = g.createLinearGradient(0, vy - vh / 2, 0, vy + vh / 2); liq.addColorStop(0, '#f1ff9a'); liq.addColorStop(0.35, '#c8ee2c'); liq.addColorStop(1, '#6f8f10'); g.fillStyle = liq; g.beginPath(); g.roundRect(vx - vw / 2, vy - vh / 2, vw, vh, vh / 2); g.fill();
-  if (bubble) { g.fillStyle = 'rgba(248,255,214,.9)'; g.beginPath(); g.ellipse(vx, vy, vh * 0.55, vh * 0.4, 0, 0, 7); g.fill(); g.strokeStyle = '#4a5f08'; g.lineWidth = R * 0.006; g.stroke(); }
-  g.fillStyle = '#111'; for (const k of [-1, 1]) g.fillRect(vx + k * vh * 0.68 - R * 0.006, vy - vh / 2, R * 0.012, vh);
+  // level: built into the bottom of the housing, from one wall to the other
+  const vy = y - VIAL.y * R, vh = VIAL.h * R, lip = R * 0.026, chord = v => Math.sqrt(Math.max(0, R * R - (v - y) ** 2));
+  g.save(); g.beginPath(); g.arc(x, y, R * 1.004, 0, 7); g.clip();
+  const seat = g.createLinearGradient(0, vy - vh / 2 - lip, 0, y + R); seat.addColorStop(0, '#5b6167'); seat.addColorStop(0.09, '#33373c'); seat.addColorStop(0.6, '#1b1d20'); seat.addColorStop(1, '#0d0e10'); g.fillStyle = seat; g.fillRect(x - R, vy - vh / 2 - lip, R * 2, R);
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(x - R, vy - vh / 2 - lip, R * 2, Math.max(1, R * 0.006));
+  const vw = chord(vy - vh / 2) + R * 0.01, liq = g.createLinearGradient(0, vy - vh / 2, 0, vy + vh / 2); liq.addColorStop(0, '#f1ff9a'); liq.addColorStop(0.35, '#c8ee2c'); liq.addColorStop(1, '#6f8f10'); g.fillStyle = '#0c0d0e'; g.beginPath(); g.roundRect(x - vw - lip * 0.4, vy - vh / 2 - lip * 0.4, vw * 2 + lip * 0.8, vh + lip * 0.8, vh * 0.4); g.fill(); g.fillStyle = liq; g.beginPath(); g.roundRect(x - vw, vy - vh / 2, vw * 2, vh, vh * 0.35); g.fill();
+  for (const k of [-1, 1]) { const q = g.createLinearGradient(x + k * vw, 0, x + k * vw * 0.72, 0); q.addColorStop(0, 'rgba(12,16,4,.75)'); q.addColorStop(1, 'rgba(12,16,4,0)'); g.fillStyle = q; g.fillRect(Math.min(x + k * vw, x + k * vw * 0.72), vy - vh / 2, vw * 0.28, vh); }   // the ends run into the shade of the wall
+  g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(x - vw * 0.86, vy - vh * 0.34, vw * 1.72, vh * 0.09);
+  g.restore();
+  if (bubble) { g.fillStyle = 'rgba(248,255,214,.9)'; g.beginPath(); g.ellipse(x, vy, vh * 0.55, vh * 0.4, 0, 0, 7); g.fill(); g.strokeStyle = '#4a5f08'; g.lineWidth = R * 0.006; g.stroke(); }
+  g.fillStyle = '#111'; for (const k of [-1, 1]) g.fillRect(x + k * vh * 0.68 - R * 0.006, vy - vh / 2, R * 0.012, vh);
 
   if (withPeep) { // the peep closes right around the housing, slightly out of focus like the real thing
     const a = s.peepRatio * R, b = a * PEEP_EDGE, q = g.createRadialGradient(x, y, a * 0.985, x, y, b), at = r => (r - 0.985) / (PEEP_EDGE - 0.985);

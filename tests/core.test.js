@@ -92,6 +92,17 @@ test('course: distances in range and a clear shot to every target', () => {
   }
 });
 
+test('courses: every shot type fits its course, and the famous shots are there', () => {
+  for (const id in K.COURSES) for (const count of [5, 10, 25]) for (let seed = 1; seed < 40; seed++) {
+    const c = K.COURSES[id], l = K.makeCourse(id, count, seed); assert.equal(l.length, count);
+    for (const s of l) { assert.ok(K.SCENES[s.scene], `${id}: no scene`); assert.ok(s.animal && s.name); assert.ok(!c.scenes || c.scenes.includes(s.scene)); }
+    const end = l.at(-1);
+    if (c.trail) { assert.equal(end.animal, 'bigfoot'); assert.equal(end.yards, 101); assert.ok(l.some(s => s.animal === 'bigelk' && s.yards === 88)); assert.ok(!l.some(s => s.animal === 'steel' || s.animal === 'bomb')); }
+    else { assert.equal(end.animal, 'moose'); assert.ok(end.yards >= c.max * 0.87); assert.equal(l[2].animal, 'steel'); }
+    for (const s of l) if (s.yards > 85 && s.animal !== 'bomb') assert.ok(['moose', 'bigelk', 'bison', 'bigfoot'].includes(s.animal), `${s.animal} at ${s.yards}`);
+  }
+});
+test('steel target: outside the hole scores nothing', () => { const v = { x: 0, y: 1, r12: 0.02, r10: 0.05, r8: 0.08, out: 0 }; assert.equal(K.scoreAnimal(v, 0, 1), 12); assert.equal(K.scoreAnimal(v, 0.3, 1), 0); });
 test('every pin hits dead on at its own distance, in every layout', () => {
   for (const pins in T.PINS) for (const speed of [67, 85, 97.5]) for (const lens of [1, 2, 4]) for (const view of [0.5, 1]) {
     const c = { ...T.SIGHT_DEFAULT, pins, lens }, s = T.sightInfo(c, speed, view);

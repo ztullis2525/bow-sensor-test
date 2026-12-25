@@ -1,8 +1,9 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
-import { getAnimal } from './animals.js';
-import { makeHall, makeStation, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
+import { getAnimal, RINGS as FOAM_RINGS } from './animals.js';
+import { makeStation, prepare, useRenderer } from './mountain.js';
+import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
 const $ = id => document.getElementById(id), V3 = (a = [0, 0, 0]) => new THREE.Vector3(...a), arr = v => [v.x, v.y, v.z];
 const FPS = 0.3048;
@@ -20,7 +21,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-$('app').prepend(renderer.domElement);
+$('app').prepend(renderer.domElement); useRenderer(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.3, 3000);
 scene.add(camera);
 let world = null, level = 0;
@@ -39,6 +40,7 @@ const sound = {
   tick() { this.tone(900, 0, 0.07, 'sine', 0.12); }, good() { this.tone(660, 0, 0.12, 'sine', 0.15); this.tone(990, 0.12, 0.2, 'sine', 0.15); },
   noise(d, f, vol, at = 0) { if (!ac) return; const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; q.type = 'lowpass'; q.frequency.value = f; g.gain.value = vol; s.connect(q).connect(g).connect(ac.destination); s.start(ac.currentTime + at); },
   shot() { this.noise(0.16, 1500, 0.8); }, thud(dist) { this.noise(0.2, 420, 1.2, dist / 340); },
+  clang(dist) { [523, 1190, 1870, 2710].forEach((f, i) => this.tone(f, dist / 340, 0.5 - i * 0.09, 'triangle', 0.16)); }, splash(dist) { this.noise(0.5, 2600, 0.7, dist / 340); },
 };
 
 // ---------- panels (menus and score card) ----------
@@ -109,6 +111,7 @@ const det = new K.ReleaseDetector(cfg.jolt);
 const toTarget = () => V3(world.target).sub(S.eye).normalize();
 
 function openMenu(screen) {
+  lower();
   S.mode = 'menu'; menu.mesh.visible = true; hud.mesh.visible = false; menu.hover = null; menu.draw(screen); det.reset();
   layout();
   tip('');
@@ -124,7 +127,7 @@ function homeScreen(g, p) {
   const needs = S.sensors && !cfg.cal;
   if (needs) row('Set up my bow', 'Do this first. It takes under a minute.', startSetup, true);
   row('Indoor 3-spot', '20 yards, three spots, two-minute ends', () => openMenu(indoorScreen));
-  row('Mountain 3D course', 'Foam animals, steep angles, 15 to 100 yards', () => openMenu(courseScreen));
+  row('Mountain 3D course', 'Six courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
   row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]} housing`, () => openMenu(pinScreen));
   row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
@@ -140,12 +143,13 @@ function indoorScreen(g, p) {
 const pick = { course: 'warmup', count: 10 };
 function courseScreen(g, p) {
   head(p, 'Mountain 3D course', homeScreen);
-  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i * 340, 150, 320, 130, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id }));
-  [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 305, 320, 90, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
-  p.text('Sight', 50, 460, 30, '#c9c8b8');
-  [['auto', 'Auto', 'Sets itself'], ['known', 'Dial it', 'Distance shown'], ['unknown', 'Judge it', 'No distance']].forEach(([id, l, s], i) => p.button(l, 50 + i * 340, 480, 320, 120, () => { cfg.sight = id; saveCfg(); p.redraw(); }, { sub: s, on: cfg.sight === id }));
+  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 3 * 340, 130 + Math.floor(i / 3) * 112, 320, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id }));
+  const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
+  [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 415, 320, 76, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
+  p.text('Sight', 50, 534, 30, '#c9c8b8');
+  [['auto', 'Auto', 'Sets itself'], ['known', 'Dial it', 'Distance shown'], ['unknown', 'Judge it', 'No distance']].forEach(([id, l, s], i) => p.button(l, 50 + i * 340, 550, 320, 98, () => { cfg.sight = id; saveCfg(); p.redraw(); }, { sub: s, on: cfg.sight === id }));
   const b = best[`${pick.course}${pick.count}${cfg.sight}`];
-  p.text(b ? `Your best: ${b} of ${pick.count * 12}` : 'No score yet for this course', 50, 660, 30, '#c9c8b8');
+  p.text(b ? `Your best: ${b} of ${pick.count * (c.top ?? 12)}` : 'No score yet for this course', 50, 686, 28, '#c9c8b8');
   p.button('Start course', 50, 700, 1000, 110, () => begin(new Course(pick.course, pick.count)), { size: 40 });
 }
 const pinName = v => v.toFixed(3).slice(1);
@@ -261,9 +265,11 @@ class Course {
   get st() { return this.list[this.i]; }
   get label() { return `${K.COURSES[this.id].name}, target ${this.i + 1} of ${this.count}`; }
   again() { return new Course(this.id, this.count); }
-  summary() { return `out of ${this.count * 12}, with ${this.card.filter(s => s === 12).length} twelves`; }
-  start() { this.next(); }
+  get top() { return K.COURSES[this.id].top ?? 12; }
+  summary() { return `out of ${this.count * this.top}, with ${this.card.filter(s => s === this.top).length} ${this.top === 11 ? 'elevens' : 'twelves'}`; }
+  start() { prepare(this.id); this.next(); }
   next() {
+    lower();
     setWorld(makeStation(this.st, this.id)); this.last = null; this.phase = 'shoot'; this.t = 0;
     const d = V3(world.target).sub(S.eye).length() / K.YD; this.los = d; this.aimFor = K.shootFor(d, world.target[1] - S.eye.y);
     this.dial = null; this.setSight();
@@ -272,34 +278,59 @@ class Course {
   // keep a hand-dialed setting for this target, but follow any change of pins
   setSight() { const a = autoDial(info, this.aimFor), c = K.COURSES[this.id]; this.tip = a.tip; if (this.sight === 'auto') S.dial = a.dial; else { if (this.pins !== info.last) this.dial = null; S.dial = this.dial ??= info.n > 1 ? info.last : Math.round((c.min + c.max) / 2); this.pins = info.last; } }
   get canShoot() { return this.phase === 'shoot'; }
-  turn(n) { if (this.sight === 'auto' || this.phase !== 'shoot') return; S.dial = this.dial = Math.max(info.last > 20 ? info.last : 10, Math.min(120, S.dial + n)); sound.tick(); this.hud(); }
+  turn(n) { if (this.sight === 'auto' || this.phase !== 'shoot') return; S.dial = this.dial = Math.max(info.last > 20 ? info.last : 10, Math.min(160, S.dial + n)); sound.tick(); this.hud(); }
   update(dt) { if (this.phase !== 'score') return; this.t -= dt; if (this.t > 0) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
   landed(h) {
-    const a = h.animal, s = a ? K.scoreAnimal(world.animal.vital, a.x, a.y) : 0;
-    this.last = { ...a, score: s, hit: !!a }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();
+    const a = h.animal, s = a ? Math.min(this.top, K.scoreAnimal(world.animal.vital, a.x, a.y)) : 0;
+    this.last = { ...a, score: s, hit: !!a, why: h.steel ? 'Hit the steel. That arrow is broken.' : h.tree ? 'Hit a tree.' : h.water ? 'In the lake.' : '' }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();
   }
   hud() {
     hud.draw((g, p) => {
-      p.text(`Target ${this.i + 1} of ${this.count}`, 30, 60, 38, '#fff', true); p.text(world.animal.name, 30, 106, 32, '#c9c8b8');
+      p.text(`Target ${this.i + 1} of ${this.count}`, 30, 60, 38, '#fff', true); p.text(world.animal.name, 30, 106, 32, '#c9c8b8'); if (!this.last && this.st.name) p.text(this.st.name.replace('Novelty: ', 'Novelty shot: '), 30, 146, 27, this.st.name.startsWith('Nov') ? '#ffb21a' : '#8f937f');
       if (this.last) {
         g.save(); g.beginPath(); g.rect(20, 120, 600, 330); g.clip(); const P = drawAnimal(g, world.animal, 30, 125, 580, 320); if (this.last.hit) mark(g, ...P(this.last.x, this.last.y), 9); g.restore();
         p.text(this.last.score ? String(this.last.score) : 'Miss', 610, 70, 66, this.last.score >= 10 ? '#8be36a' : '#ffb21a', true, 'right');
-        p.text(`It was ${Math.round(this.los)} yd. Shot like ${Math.round(this.aimFor)}.${info.n === 1 ? ` Sight at ${Math.round(S.dial)}.` : ''}`, 30, 500, 28, '#c9c8b8');
+        p.text(`It was ${Math.round(this.los)} yd. Shot like ${Math.round(this.aimFor)}.${info.n === 1 ? ` Sight at ${Math.round(S.dial)}.` : ''}`, 30, 500, 28, '#c9c8b8'); if (this.last.why) p.text(this.last.why, 30, 536, 27, '#ffb21a');
       } else {
+        p.button('Binos', 440, 26, 172, 84, raise, { size: 32, on: true });
         p.text(this.sight === 'unknown' ? '? yd' : `${Math.round(this.los)} yd`, 30, 270, 130, '#fff', true);
         const deg = Math.round(Math.asin((world.target[1] - S.eye.y) / (this.los * K.YD)) * 57.3);
         p.text(this.sight === 'unknown' ? 'Judge the distance' : Math.abs(deg) < 3 ? 'Nearly level' : `${Math.abs(deg)}° ${deg > 0 ? 'uphill' : 'downhill'}, shoots like ${Math.round(this.aimFor)} yd`, 30, 325, 32, '#c9c8b8');
         p.text(info.n === 1 ? `Sight: ${Math.round(S.dial)} yd` : this.sight === 'auto' ? 'Sight' : `Bottom pin: ${Math.round(S.dial)} yd`, 30, 420, 40, '#8be36a', true);
         if (this.sight === 'auto') p.text(this.tip, 30, 468, 34, '#f4f1e6'); else [['−5', -5], ['−1', -1], ['+1', 1], ['+5', 5]].forEach(([l, n], i) => p.button(l, 30 + i * 148, 445, 134, 90, () => this.turn(n), { size: 38 }));
       }
-      p.text(`Total ${this.total}`, 30, 605, 44, '#ffb21a', true); hudButtons(p);
+      p.text(`Total ${this.total}`, 30, 605, 40, '#ffb21a', true); hudButtons(p);
     });
   }
 }
 
+// ---------- binoculars ----------
+// They come up already on the target with the scoring rings lit, and moving the bow (or a finger) looks around.
+const LOOKS = ['Whole target', 'Rings', 'Close up'], bino = { zoom: 1, view: 0, yaw: 0, pitch: 0, from: null, keep: null };
+function raise() {
+  if (S.mode !== 'play' || S.flying || S.bino || !world.looks) return;
+  Object.assign(bino, { zoom: 1, view: world.looks[0] * 2.2, yaw: 0, pitch: 0, from: S.dir.clone(), keep: [touch.yaw, touch.pitch] }); touch.down = false;
+  S.bino = true; FOAM_RINGS.value = 1; hud.mesh.visible = lens.visible = false; $('bino').hidden = false; binoText(); det.reset(); tip('');
+}
+function lower() {
+  if (!S.bino) return; S.bino = false; FOAM_RINGS.value = 0; $('bino').hidden = true; [touch.yaw, touch.pitch] = bino.keep; touch.down = false; det.reset(); hud.mesh.visible = S.mode === 'play'; layout();
+  if (S.mode === 'play') tip(S.sensors ? 'Aim with the bow, hold steady, release.' : 'Drag to aim. Hold still a moment, then let go to shoot.');
+}
+const binoText = () => { $('zoom').textContent = `Zoom: ${LOOKS[bino.zoom]}`; };
+$('zoom').onclick = () => { bino.zoom = (bino.zoom + 1) % 3; binoText(); sound.tick(); };
+$('lower').onclick = () => { sound.tick(); lower(); };
+function lookThrough(dt) {
+  const t = V3(world.target).sub(S.eye), far = t.length(); bino.view += (world.looks[bino.zoom] - bino.view) * (1 - Math.exp(-dt * 7));
+  const half = Math.atan(bino.view / 2 / far), flat = v => Math.atan2(-v.x, -v.z), turn = flat(S.dir) - flat(bino.from), gain = half / 0.1;   // the closer the zoom, the gentler the movement
+  const lim = half * 2.2, clamp = v => Math.max(-lim, Math.min(lim, v)), y = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) * gain), p = clamp((Math.asin(S.dir.y) - Math.asin(bino.from.y)) * gain), k = 1 - Math.exp(-dt * 9);
+  bino.yaw += (y - bino.yaw) * k; bino.pitch += (p - bino.pitch) * k; const a = flat(t) + bino.yaw, b = Math.asin(t.y / far) + bino.pitch;
+  camera.position.copy(S.eye); camera.up.set(0, 1, 0); camera.lookAt(S.eye.x - Math.sin(a) * Math.cos(b), S.eye.y + Math.sin(b), S.eye.z - Math.cos(a) * Math.cos(b));
+  camera.fov = 2 * Math.atan(Math.tan(half) * (high > wide ? high / wide : 1)) * 57.2958; camera.updateProjectionMatrix(); lens.visible = false;
+}
+
 // ---------- shooting ----------
 function shoot(dir = S.dir, up = S.up) {
-  if (S.mode !== 'play' || S.flying || !S.round?.canShoot) return;
+  if (S.mode !== 'play' || S.flying || S.bino || !S.round?.canShoot) return;
   const m = ARROW.clone(); scene.add(m); arrows.push(m);
   S.flying = { a: launchFrom(info, S.dial, speed(), arr(S.eye), arr(dir), arr(up), S.round.aimFor, cfg.cant === 'real'), m, t: 0 }; sound.shot();
 }
@@ -310,7 +341,8 @@ function fly(dt) {
     const hit = world.hit(from, f.a.p);
     const face = p => { f.m.position.set(...p); f.m.lookAt(p[0] - f.a.v[0], p[1] - f.a.v[1], p[2] - f.a.v[2]); };
     if (hit || f.t > 4) {
-      const p = hit ? hit.p : f.a.p; face(p); f.m.translateZ(-0.12); S.flying = null; sound.thud(-p[2]); S.round.landed(hit || {}); return;
+      const p = hit ? hit.p : f.a.p; face(p); f.m.translateZ(-0.12); S.flying = null; const steel = hit?.animal && world.animal?.steel && K.scoreAnimal(world.animal.vital, hit.animal.x, hit.animal.y) === 0;
+      if (steel) { sound.clang(-p[2]); f.m.visible = false; } else if (hit?.water) { sound.splash(-p[2]); f.m.visible = false; } else sound.thud(-p[2]); S.round.landed({ ...hit, steel }); return;
     }
     face(f.a.p);
   }
@@ -395,7 +427,7 @@ function onMotion(e) {
   view.d.lerp(d, k).normalize(); view.u.lerp(u, k).normalize(); S.dir.copy(view.d); S.up.copy(view.u);
   if (S.mode === 'setup') return setupSample(now, acc);
   if (S.mode !== 'play') return;
-  const h = det.push({ t: now, acc, dir: arr(S.dir), up: arr(S.up), onTarget: S.round.canShoot && !S.flying && S.dir.angleTo(toTarget()) < 0.16 });
+  const h = det.push({ t: now, acc, dir: arr(S.dir), up: arr(S.up), onTarget: S.round.canShoot && !S.flying && !S.bino && S.dir.angleTo(toTarget()) < 0.16 });
   if (h) shoot(V3(h.dir), V3(h.up));
 }
 async function startSensors() {
@@ -419,13 +451,13 @@ cv.addEventListener('pointermove', e => {
   const s = e.pointerType === 'mouse' ? 1 : -1; touch.yaw -= dx * s; touch.pitch = Math.max(-1.2, Math.min(1.2, touch.pitch - dy * s));
 });
 cv.addEventListener('pointerdown', e => {
-  sound.on(); if (hover(e)) { const p = S.mode === 'menu' ? menu : hud; p.click(); return; }
+  sound.on(); if (!S.bino && hover(e)) { const p = S.mode === 'menu' ? menu : hud; p.click(); return; }
   if (S.mode !== 'play' || S.sensors) return; cv.setPointerCapture(e.pointerId); const [x, y] = at(e); Object.assign(touch, { down: true, at: performance.now(), x, y });
 });
 cv.addEventListener('pointerup', () => { if (touch.down && performance.now() - touch.at > 300) shoot(); touch.down = false; });
 cv.addEventListener('pointercancel', () => { touch.down = false; });
 addEventListener('wheel', e => { if (S.mode === 'play') S.round.turn?.(e.deltaY < 0 ? 1 : -1); }, { passive: true });
-addEventListener('keydown', e => { if (S.mode !== 'play') return; if (e.key === 'Escape') openMenu(homeScreen); if (e.key === 'ArrowUp') S.round.turn?.(1); if (e.key === 'ArrowDown') S.round.turn?.(-1); });
+addEventListener('keydown', e => { if (S.mode !== 'play') return; if (e.key === 'Escape') S.bino ? lower() : openMenu(homeScreen); if (e.key === 'b') S.bino ? lower() : raise(); if (e.key === 'ArrowUp') S.round.turn?.(1); if (e.key === 'ArrowDown') S.round.turn?.(-1); });
 function updateTouch(now) {
   const w = (touch.down ? 1 : 0.4) * (cfg.steady === 'real' ? 1 : cfg.steady === 'extra' ? 0.3 : 0.6), y = touch.yaw + w * (Math.sin(now * 1.7) * 0.0011 + Math.sin(now * 4.1) * 0.0004), p = touch.pitch + w * Math.sin(now * 2.3) * 0.001;   // a little natural sway
   S.dir.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)); S.up.set(0, 1, 0);
@@ -445,7 +477,7 @@ function layout() {
   const cssInch = matchMedia('(pointer: coarse)').matches ? 152 : 96, ringPx = r => Math.min(w, h) * peepPart / r;
   buildSight(); viewScale = Math.min(1.6, cfg.bow.dia * cssInch / ringPx(info.peepRatio) * { wide: 0.6, life: 1, close: 1.4 }[cfg.view]); buildSight();
   if (S.mode === 'play' || S.mode === 'setup') { const t = Math.tan(info.half) / viewScale * info.peepRatio / peepPart; camera.fov = 2 * Math.atan(tall ? t / camera.aspect : t) * 57.2958; } else camera.fov = tall ? 62 : 42;
-  camera.updateProjectionMatrix(); renderer.setSize(w, h);
+  camera.updateProjectionMatrix(); renderer.setSize(w, h); if (S.bino) hud.mesh.visible = false;
   const H = 2 * LENS_D * Math.tan(camera.fov / 114.5916), W = H * camera.aspect, short = Math.min(W, H), long = Math.max(W, H), m = short * 0.025;
   lens.scale.setScalar(short * peepPart / 2 / info.peepRatio);
   const place = (p, size, x, y) => { const s = size / p.mesh.geometry.parameters.width; p.mesh.scale.setScalar(s); p.mesh.position.set(x, y, -LENS_D); };
@@ -466,7 +498,7 @@ function easeOff(dt) {
 }
 function drawScope() {
   lens.visible = S.mode === 'play' || S.mode === 'setup' && S.setup.step === 'learn'; if (!lens.visible) return;
-  const right = V3().crossVectors(S.dir, S.up), cant = Math.asin(Math.max(-1, Math.min(1, right.y))), run = VIAL.w / 2 - VIAL.h * 0.6; bubble.position.set(Math.max(-run, Math.min(run, cant * 2.2)), VIAL.y, 0);
+  const right = V3().crossVectors(S.dir, S.up), cant = Math.asin(Math.max(-1, Math.min(1, right.y))), run = 0.42; bubble.position.set(Math.max(-run, Math.min(run, cant * 2.2)), VIAL.y, 0);
   // yellow arrow on the rim points to the target when it is outside the scope
   const t = toTarget(), up = V3().crossVectors(right, S.dir); pointer.visible = t.angleTo(S.dir) > info.half / viewScale * 0.95; pointer.rotation.z = Math.atan2(t.dot(up), t.dot(right));
   if (info.lens === 1) return;   // no lens: the housing is an open ring, nothing extra to draw
@@ -478,9 +510,10 @@ renderer.setAnimationLoop(ms => {
   if (S.mode === 'setup' && S.setup.step === 'wait') { const s = S.setup, o = Math.ceil(s.t); s.t -= dt; if (Math.ceil(s.t) !== o) { sound.tick(); if (s.t <= 0) s.step = 'aim'; setupHud(); } }
   if (S.mode === 'play') { if (!S.sensors) updateTouch(now); fly(dt); if (S.mode === 'play') S.round.update(dt); }
   if (S.mode === 'play' || S.mode === 'setup') { camera.position.copy(S.eye); camera.up.copy(S.up); camera.lookAt(V3().copy(S.eye).add(S.dir)); }
+  if (S.bino) lookThrough(dt);
   if (window.__fdSkip && frames++ % window.__fdSkip) return;   // used by the simulated-phone test
   if (world.wind) world.wind.value = now;
-  drawScope(); renderer.render(scene, camera); easeOff(dt);
+  if (!S.bino) drawScope(); renderer.render(scene, camera); easeOff(dt);
 });
 
 // ---------- start ----------
@@ -497,5 +530,6 @@ $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; c
 // phones that need no permission can follow the tilt from the start
 if (!window.DeviceMotionEvent?.requestPermission) { addEventListener('deviceorientation', onAngles); addEventListener('devicemotion', onMotion); }
 $('flat').onclick = () => { S.sensors = false; enter(); };
+setTimeout(() => prepare(), 1200);   // paint the trees and plants while the menu is up
 requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { hud, bino, raise, lower, prepare, get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

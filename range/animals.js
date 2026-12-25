@@ -55,11 +55,16 @@ const T = {
   raptor: { name: 'Velociraptor', w: 0.72, floor: [[27, 37, 4.4]], tail: 1.58, c: { body: '#777c5c', claw: '#232220' }, fur: [0.9, 1.2, 0.6], cell: 0.0155,
     seam: [[46.4, 35.6], [48, 38.4], [51.6, 39.4], [55, 37.6], [55.2, 34.4], [52.4, 32], [49, 32]], v: [51, 35.6, 0.9, 1.9, 3.2],
     paint(g) { soft(g, '#a3a684', 40, 27.4, 16, 3, 0.12); soft(g, '#5e6447', 46, 38, 10, 3, 0.4); for (const [x, y, h, a] of [[3, 38, 2, 0.3], [7, 39.4, 2.2, 0.2], [11, 39, 2.4, 0.2], [15, 37.6, 2.8, 0.2], [18.6, 36.8, 3.2, 0.15], [22.4, 35.6, 3.8, 0.1], [26.8, 34, 4.4, 0.05], [31.6, 32.8, 5.2, 0], [37, 32.4, 5, 0.1], [43.6, 33.6, 5.4, 0.5], [47.6, 38, 4.4, 0.35], [52.4, 39.6, 4.6, 0.3]]) dab(g, '#23241f', x, y, 0.32 * h, 0.72 * h, a); poly(g, '#d99a22', [[61, 46], [64, 44.8], [70, 43.6], [66, 39.6], [59.6, 40]]); poly(g, '#c07a20', [[59, 50], [62, 47], [60.4, 41], [58.4, 43]]); for (let i = 0; i < 4; i++) line(g, '#23211c', 0.7, [[60 + i * 1.2, 48.4 - i * 0.8], [60.6 + i, 45 - i * 0.5], [59.4 + i * 1.1, 41.4]]); poly(g, '#23211c', [[64.4, 50], [67, 52.6], [73, 51.4], [74, 49.2], [66, 48.6]]); line(g, '#e09b1f', 1.1, [[66, 50], [69, 50.8], [72.4, 50]]); eye(g, 68.4, 52, 0.55, '#d7a92c'); dab(g, '#171512', 76.8, 50.6, 1.2, 0.7); dab(g, '#3a1d1a', 73.8, 47.8, 4, 0.6, 0.04); for (let i = 0; i < 14; i++) poly(g, '#f3efe2', [[70.2 + i * 0.58, 48.4], [70.75 + i * 0.58, 48.4], [70.5 + i * 0.58, 47]]); } },
+  moose: { name: 'Bull moose', muscle: [44, 13], w: 0.62, c: { body: '#5c4640', neck: '#564039', black: '#1b1718' }, horn: ['#b98b6b', '#ecd0b4', 0.3], fur: [1.6, -0.3, 0.35], cell: 0.019,
+    seam: [[28, 49.4], [30, 50.8], [38, 50], [45, 47.4], [49, 43], [48, 37.4], [44, 34.4], [37.6, 32.8], [35, 36], [31.6, 43]], v: [41.2, 41.2, 1.6, 3.8, 6.8],
+    paint(g) { for (const [x, y, a, b] of [[14, 57.6, 13, 2.2], [30, 57, 13, 1.9], [45, 60, 11, 1.8], [57, 63.4, 9, 2.2]]) soft(g, '#171214', x, y, a, b, 0.05); soft(g, '#171214', 31, 30, 16, 3.4); soft(g, '#120f10', 19, 38, 2, 9, 0.1); poly(g, '#5a3a2f', [[28, 49.4], [30, 50.8], [38, 50], [45, 47.4], [49, 43], [48, 37.4], [44, 34.4], [37.6, 32.8], [35, 36], [31.6, 43]]); soft(g, '#a08c86', 53, 48, 3.4, 6, 0.2, 0.75); soft(g, '#8d7770', 71, 56.5, 3, 3.4, 0, 0.7); soft(g, '#8d7871', 3, 47, 3, 5, 0.3, 0.7); soft(g, '#7a635c', 24, 46, 6, 7, 0, 0.6); soft(g, '#1c1517', 8, 43, 1.6, 4.6, 0, 0.8); soft(g, '#241b1b', 62, 51.6, 6, 1.6); soft(g, '#241b1b', 72, 48.4, 5, 1.6); dab(g, '#0a0708', 76.4, 49.4, 1.3, 1.7, 0.4); eye(g, 68, 60, 0.75, '#30231f'); line(g, '#1a1213', 0.3, [[78, 47.8], [74, 48], [70, 50]]); line(g, '#2a1e1c', 0.3, [[45, 53], [47, 46], [49, 42.6]]); } },
   bigfoot: { name: 'Sasquatch', w: 1, c: { hair: '#84502f', face: '#a56d49' }, fur: [2.6, -1.3, 1.6], cell: 0.016,
     seam: null, cuts: [[[-17, 56.4], [-6, 56.6], [2, 56], [6, 55.6], [11, 56.8], [17, 56.8]], [[-17, 44], [-13, 44.6], [-10, 43.6]], [[-8, 27], [-2, 24.6], [2, 27.4], [6, 32.6], [11, 33]]], v: [3.4, 46.6, 0.9, 1.9, 3.8],
     paint(g) { soft(g, '#4c2b22', 0, 63, 14, 5); soft(g, '#94562d', 3, 45, 9, 6); soft(g, '#5b3220', 1, 32, 9, 5); soft(g, '#4c2b22', 2, 72, 3, 7); poly(g, '#b0764e', [[3, 71.6], [6, 73], [8.6, 70], [8.8, 66], [8, 61], [5.4, 60.4], [3, 62], [2.4, 67]]); for (let i = 0; i < 6; i++) line(g, '#7e4d31', 0.2, [[3.2, 69.4 + i * 0.55], [5.6, 69.9 + i * 0.55], [8.2, 69.4 + i * 0.55]]); line(g, '#4a2a1c', 0.6, [[3, 67.5], [5, 66.9], [5.8, 66.6]]); line(g, '#4a2a1c', 0.6, [[8.6, 67.5], [6.8, 66.9], [6, 66.6]]); eye(g, 4.4, 66.8, 0.28, '#7a4a30'); eye(g, 7.4, 66.8, 0.28, '#7a4a30'); dab(g, '#3b2118', 5.4, 64.2, 0.3); dab(g, '#3b2118', 6.4, 64.2, 0.3); line(g, '#4a241a', 0.5, [[4.2, 62], [5.9, 62.4], [7.6, 61.9]]); for (let i = 0; i < 5; i++) dab(g, '#e6d8b8', 4.8 + i * 0.5, 62.3, 0.16, 0.24); soft(g, '#5f3826', 5.8, 59, 3, 1.6); soft(g, '#9a6547', -8.6, 4, 3.4, 3); } },
 };
-export const NAMES = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, t.name]));
+export const NAMES = { ...Object.fromEntries(Object.entries(T).map(([k, t]) => [k, t.name])), steel: 'Steel buck', bomb: 'Long bomb' };
+// Scoring rings light up in the binoculars
+export const RINGS = { value: 0 };
 
 // inches in the picture -> metres in the game, feet on the ground
 const IN = 0.0254;
@@ -81,8 +86,15 @@ function build(id) {
   }));
   const thin = tubes.flatMap(q => q.slice(1).map((e, i) => ({ a: q[i].p.toArray(), b: e.p.toArray(), ra: q[i].r, rb: e.r, w: 1 })));
   if (t.muscle) { const add = (x, R, cy, f) => [1, -1].forEach(s => { const q = R * f, z = (R * t.w - q * 0.7) * s; shapes.push({ a: [P.x(x), P.y(99, cy - R * 0.45), z * P.k], b: [P.x(x + R * 0.12), P.y(99, cy + R * 0.25), z * 0.9 * P.k], ra: q * P.k, rb: q * 0.8 * P.k, w: 1, k: 0.02 * H * P.k, c: col.body }); }), R = SHAPES[id].rows; add(t.muscle[0], R[2][3], (R[2][2] + R[2][6]) / 2, 0.4); add(t.muscle[1], R[0][3], (R[0][2] + R[0][6]) / 2, 0.5); }
+  // moose palms: a cupped plate with a row of points along its edge. Capsules stand in for it when an arrow arrives.
+  const plates = [];
+  for (const h of SHAPES[id].palms || []) for (const s of [1, -1]) {
+    const e = h.map(p => new THREE.Vector3(P.x(p[0]), P.y(99, p[1]), p[2] * s * P.k)), m = e.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(e.length); m.y -= 1.6 * P.k; plates.push({ e, m });
+    e.forEach((p, i) => { thin.push({ a: m.toArray(), b: p.toArray(), ra: 0.03, rb: 0.03, w: 1 });
+      if (i < 2 || i > 8) return; const d = p.clone().sub(m).normalize(), q = p.clone().addScaledVector(d, (i % 2 ? 3.4 : 5) * P.k); q.y += 1.4 * P.k; tubes.push([0, 0.5, 1].map(u => ({ p: p.clone().addScaledVector(d, -1 * P.k).lerp(q, u), r: (0.85 - u * 0.68) * P.k, u: 0.4 + u * 0.6 }))); });
+  }
   const [vx, vy, r12, r10, r8] = t.v;
-  return { t, P, H, shapes, tubes, thin, vital: { x: P.x(vx), y: P.y(vx, vy), r12: Math.max(0.02, r12 * P.k), r10: r10 * P.k, r8: r8 * P.k } };
+  return { t, P, H, shapes, tubes, thin, plates, vital: { x: P.x(vx), y: P.y(vx, vy), r12: Math.max(0.02, r12 * P.k), r10: r10 * P.k, r8: r8 * P.k } };
 }
 function tubeGeo(tubes, [c0, c1, from = 0.55], ribs) {
   const pos = [], nor = [], col = [], ix = [], S = 8, A = C(c0), B = C(c1), c = new THREE.Color(), v = new THREE.Vector3(), up = new THREE.Vector3(), si = new THREE.Vector3(), d = new THREE.Vector3();
@@ -94,6 +106,15 @@ function tubeGeo(tubes, [c0, c1, from = 0.55], ribs) {
     });
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); return g;
+}
+
+function plateGeo(plates, [c0, c1]) { // both faces of each plate, with a bit of thickness
+  const pos = [], col = [], ix = [], A = C(c0), B = C(c1), c = new THREE.Color(), N = 5;
+  for (const { e, m } of plates) for (const side of [1, -1]) {
+    const o = pos.length / 3, w = e.length; for (let r = 0; r <= N; r++) for (let i = 0; i < w; i++) { const p = m.clone().lerp(e[i], r / N); p.y -= Math.sin(r / N * Math.PI) * 0.02; p.y += side * 0.007 * (1 - (r / N) ** 3); pos.push(p.x, p.y, p.z); c.copy(A).lerp(B, 0.25 + 0.75 * (r / N) ** 2).multiplyScalar(0.86 + 0.2 * (i % 2)); col.push(c.r, c.g, c.b); }
+    const flip = (side > 0) !== (e[0].z > 0); for (let r = 0; r < N; r++) for (let i = 0; i < w; i++) { const j = (i + 1) % w, a = o + r * w + i, b = o + r * w + j, d = a + w, f = b + w; flip ? ix.push(a, d, b, b, d, f) : ix.push(a, b, d, b, f, d); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
 }
 
 function one(s, x, y, z) {
@@ -180,17 +201,19 @@ const getGrain = () => grain ??= (() => {
   for (let i = 0; i < 2600; i++) { const x = Math.random() * 256, y = Math.random() * 256, l = 6 + Math.random() * 16, v = Math.random() < 0.5 ? 40 : 215; g.strokeStyle = `rgba(${v},${v},${v},.16)`; g.lineWidth = 1 + Math.random() * 1.5; for (const [X, Y] of [[0, 0], [256, 0], [0, 256]]) { g.beginPath(); g.moveTo(x - X, y - Y); g.quadraticCurveTo(x - X + l * 0.5, y - Y + 1, x - X + l, y - Y + 4); g.stroke(); } }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
 })();
-function foam({ paint, carve }) {
+function foam({ paint, carve }, v) {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 22, specular: '#2a2622' });
   m.onBeforeCompile = s => {
-    s.uniforms.grain = { value: getGrain() }; s.uniforms.paintMap = { value: paint }; s.uniforms.carveMap = { value: carve };
+    s.uniforms.grain = { value: getGrain() }; s.uniforms.paintMap = { value: paint }; s.uniforms.carveMap = { value: carve }; s.uniforms.ringsOn = RINGS; s.uniforms.vit = { value: new THREE.Vector2(v.x, v.y) }; s.uniforms.radii = { value: new THREE.Vector3(v.r12, v.r10, v.r8) };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoam; varying vec3 vFn; varying vec2 vSide; attribute float ao; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoam = position; vFn = abs(normal); vSide = uv; vAo = ao;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vFoam; varying vec3 vFn; varying vec2 vSide; varying float vAo; uniform sampler2D grain, paintMap, carveMap;
+      varying vec3 vFoam; varying vec3 vFn; varying vec2 vSide; varying float vAo; uniform sampler2D grain, paintMap, carveMap; uniform float ringsOn; uniform vec2 vit; uniform vec3 radii;
       float foamH(){ vec3 w = vFn / (vFn.x + vFn.y + vFn.z); return texture2D(grain, vFoam.xz * 3.4).r * w.y + texture2D(grain, vFoam.zy * 3.4).r * (w.x + w.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec4 pt = texture2D(paintMap, vSide); diffuseColor.rgb = mix(diffuseColor.rgb, pow(pt.rgb, vec3(2.2)), pt.a);
-      float fh = mix(foamH(), texture2D(carveMap, vSide).r, smoothstep(0.25, 0.6, vFn.z)); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.92) * (0.68 + 0.6 * fh) * vAo;`)
+      float fh = mix(foamH(), texture2D(carveMap, vSide).r, smoothstep(0.25, 0.6, vFn.z)); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.92) * (0.68 + 0.6 * fh) * vAo;
+      if (ringsOn > 0.0 && vFn.z > 0.2) { float rd = length(vFoam.xy - vit), px = fwidth(rd) * 1.5 + 0.0006; vec3 on = 1.0 - smoothstep(vec3(px * 0.6), vec3(px * 1.5), abs(vec3(rd) - radii));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.92, 0.72), max(on.y, on.z) * 0.8 * ringsOn); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.22, 0.04), on.x * ringsOn); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); float k = smoothstep(0.25, 0.6, vFn.z), h0 = texture2D(carveMap, vSide).r, hx = (texture2D(carveMap, vSide + dFdx(vSide)).r - h0) * k, hy = (texture2D(carveMap, vSide + dFdy(vSide)).r - h0) * k; vec3 r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         normal = normalize(abs(det) * normal - 0.006 * sign(det) * (hx * r1 + hy * r2)); }`);
@@ -198,17 +221,52 @@ function foam({ paint, carve }) {
   return m;
 }
 
+// ---------- novelty targets ----------
+const lamb = o => new THREE.MeshPhongMaterial({ shininess: 14, specular: '#222', ...o });
+const picture = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const disc = (r, deep, tex, side) => { const g = new THREE.Group(), a = new THREE.Mesh(new THREE.CylinderGeometry(r, r, deep, 40, 1, true).rotateX(Math.PI / 2), lamb({ color: side })), b = new THREE.Mesh(new THREE.CircleGeometry(r, 40).translate(0, 0, deep / 2), lamb({ map: tex })), c = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateY(Math.PI).translate(0, 0, -deep / 2), lamb({ color: side })); g.add(a, b, c); return g; };
+const inDisc = (x, y, z, r, deep) => Math.max(Math.hypot(x, y) - r, Math.abs(z) - deep / 2);
+const NOVELTY = {
+  // A flat steel buck with one hole over the vitals. Through the hole is foam; anywhere else breaks the arrow.
+  steel() {
+    const pts = [[-24, 0], [-22, 13], [-23, 21], [-26, 27], [-25, 34], [-19, 37.5], [-4, 36.5], [6, 37], [10, 41], [11.5, 47], [8, 50], [4, 53], [6, 55.4], [11, 53.8], [13.4, 55.4], [12.6, 60], [9, 64], [7.4, 70], [10, 70.6], [12, 66], [14.4, 62.4], [16, 56.6], [18, 56.6], [19.6, 62.4], [22, 66], [24, 70.6], [26.6, 70], [25, 64], [21.4, 60], [20.6, 55.4], [23, 53.8], [28, 55.4], [30, 53], [26, 50], [22.5, 47], [23, 40], [22, 32], [19, 25], [17.6, 13], [18.6, 0], [13, 0], [12.4, 12], [10.6, 21.6], [-4, 20], [-13, 21.6], [-15.4, 13], [-17, 0]].map(([x, y]) => [x * IN, y * IN]);
+    const v = { x: 5.5 * IN, y: 29.5 * IN, r12: 2 * IN, r10: 4.6 * IN, r8: 4.6 * IN, out: 0 }, sh = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), hole = (x, y, r) => { const h = new THREE.Path(); h.absarc(x * IN, y * IN, r * IN, 0, Math.PI * 2, true); sh.holes.push(h); };
+    hole(5.5, 29.5, 4.6); hole(14, 50.4, 1); hole(20, 50.4, 1); hole(17, 46.4, 1.3);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.01, bevelEnabled: false, curveSegments: 20 }).translate(0, 0, -0.005); geo.setIndex([...Array(geo.attributes.position.count).keys()]);
+    const tex = picture(256, 256, (g, w) => { [[1, '#c9252b'], [0.62, '#d9333a'], [0.435, '#101010']].forEach(([r, c]) => { g.fillStyle = c; g.beginPath(); g.arc(w / 2, w / 2, w / 2 * r, 0, 7); g.fill(); }); g.strokeStyle = '#eee'; g.lineWidth = 2; g.beginPath(); g.arc(w / 2, w / 2, w * 0.217, 0, 7); g.stroke(); });
+    const D = disc(4.62 * IN, 0.2, tex, '#1c1c1c'); D.position.set(v.x, v.y, -0.115);
+    const inside = (x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [d, e] = pts[j]; if (b > y !== e > y && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
+    const edge = (x, y) => { let m = 9; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[j], [d, e] = pts[i], q = d - a, w = e - b, t = Math.max(0, Math.min(1, ((x - a) * q + (y - b) * w) / (q * q + w * w))); m = Math.min(m, Math.hypot(x - a - q * t, y - b - w * t)); } return inside(x, y) ? -m : m; };
+    return { v, geo, parts: [new THREE.Mesh(geo, lamb({ color: '#c79a5c', shininess: 40, specular: '#665' })), D], maps: [tex], steel: true,
+      sdf: (x, y, z) => { const h = Math.hypot(x - v.x, y - v.y), plate = Math.max(edge(x, y), 4.6 * IN - 0.0046 - h, Math.abs(z) - 0.005); return Math.min(plate, inDisc(x - v.x, y - v.y, z + 0.115, 4.62 * IN, 0.2)); } };
+  },
+  // The far prize shot: a round foam target on a stand
+  bomb() {
+    const R = 0.36, v = { x: 0, y: 1.02, r12: 0.055, r10: 0.13, r8: 0.24 }, tex = picture(512, 512, (g, w) => {
+      g.fillStyle = '#15171a'; g.fillRect(0, 0, w, w); g.fillStyle = '#ffb31a'; g.beginPath(); g.moveTo(w / 2, w * 0.1); g.lineTo(w * 0.9, w / 2); g.lineTo(w / 2, w * 0.9); g.lineTo(w * 0.1, w / 2); g.fill();
+      for (const [r, c] of [[v.r8, null], [v.r10, '#e23b26'], [v.r12, '#fff2c4']]) { g.beginPath(); g.arc(w / 2, w / 2, r / R * w / 2, 0, 7); if (c) { g.fillStyle = c; g.fill(); } g.strokeStyle = '#1a1208'; g.lineWidth = 3; g.stroke(); } });
+    const D = disc(R, 0.24, tex, '#1b1d20'); D.position.y = v.y; const wood = lamb({ color: '#8a6a44' }), leg = (x, z, a, b) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 8), wood); m.position.set(x, 0.42, z); m.rotation.set(a, 0, b); return m; };
+    const geo = new THREE.CircleGeometry(R, 40).translate(0, v.y, 0);
+    return { v, geo, parts: [D, leg(-0.3, 0, 0, -0.22), leg(0.3, 0, 0, 0.22), leg(0, -0.3, 0.45, 0)], maps: [tex], sdf: (x, y, z) => inDisc(x, y - v.y, z, R, 0.24) };
+  },
+};
+
 // Only the last few targets stay in memory, so a long course does not fill up a phone.
 const cache = {}, order = [], KEEP = 4;
 export function getAnimal(id) {
   if (order.includes(id)) order.splice(order.indexOf(id), 1); order.push(id);
   if (cache[id]) return cache[id];
   while (order.length > KEEP) { const o = order.shift(); cache[o].maps.forEach(m => m.dispose()); cache[o].group.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }); delete cache[o]; }
+  if (NOVELTY[id]) {
+    const n = NOVELTY[id](), group = new THREE.Group(); group.add(...n.parts); n.geo.computeBoundingBox(); group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    return cache[id] = { id, name: NAMES[id], maps: n.maps, group, geo: n.geo, thin: [], sdf: n.sdf, vital: n.v, box: n.geo.boundingBox, steel: n.steel };
+  }
   const d = build(id), fat = d.shapes, { thin, tubes } = d, group = new THREE.Group(), geo = meshOf(fat, d.t.cell ?? 0.0115); geo.computeBoundingBox();
-  const skin = skins(id, d, geo); group.add(new THREE.Mesh(geo, foam(skin)));
+  const skin = skins(id, d, geo); group.add(new THREE.Mesh(geo, foam(skin, d.vital)));
   if (tubes.length) group.add(new THREE.Mesh(tubeGeo(tubes, d.t.horn, d.t.ribs), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 30, specular: '#333' })));
+  if (d.plates.length) group.add(new THREE.Mesh(plateGeo(d.plates, d.t.horn), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 12, specular: '#221', emissive: '#4a3a2c', side: THREE.DoubleSide })));
   const sdf = (x, y, z) => { let q = field(fat, x, y, z); for (const s of thin) q = Math.min(q, one(s, x, y, z)); return q; };
-  group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); if (d.plates.length) group.children.at(-1).receiveShadow = false;
   return cache[id] = { id, name: d.t.name, maps: [skin.paint, skin.carve], group, geo, thin, sdf, vital: d.vital, box: geo.boundingBox };
 }
 

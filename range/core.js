@@ -86,10 +86,10 @@ export function scoreEnd(arrows) {
 }
 
 // ---------- 3D animals ----------
-// vital: {x,y,r12,r10,r8} in the animal's side view
+// vital: {x,y,r12,r10,r8} in the animal's side view; out: points for any other hit (normally 5)
 export function scoreAnimal(vital, x, y) {
   const d = Math.hypot(x - vital.x, y - vital.y) - SHAFT_R;
-  return d <= vital.r12 ? 12 : d <= vital.r10 ? 10 : d <= vital.r8 ? 8 : 5;
+  return d <= vital.r12 ? 12 : d <= vital.r10 ? 10 : d <= vital.r8 ? 8 : vital.out ?? 5;
 }
 
 // ---------- phone direction ----------
@@ -186,38 +186,71 @@ export const fbm = (x, y, s) => (noise(x, y, s) + noise(x * 2.1, y * 2.1, s + 1)
 export const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // ---------- mountain course ----------
+// Distances, steepness and shot types follow what the big mountain shoots publish. top: the best score per arrow.
 export const COURSES = {
-  warmup: { name: 'Foothills', min: 15, max: 40, slope: 8 },
-  mid: { name: 'Ridge', min: 30, max: 70, slope: 16 },
-  long: { name: 'Summit', min: 40, max: 100, slope: 22 },
+  warmup: { name: 'Foothills', min: 15, max: 40, slope: 8, about: 'Meadows and timber. A good first course.' },
+  mid: { name: 'Ridge', min: 30, max: 70, slope: 16, about: 'Ski slopes in the fall, uphill and down.' },
+  long: { name: 'Summit', min: 40, max: 130, slope: 22, about: 'Long bombs above the trees.' },
+  night: { name: 'Night Shoot', min: 15, max: 60, slope: 10, scenes: ['meadow', 'slope', 'timber'], about: 'After dark. Rope lights show you the target.' },
+  trail: { name: 'Western Trail', min: 4, max: 101, slope: 9, scenes: ['meadow', 'timber', 'lake'], trail: true, top: 11, about: 'Oak country, 4 yards to Bigfoot at 101. Scores 11, 10, 8.' },
+  steep: { name: 'Backcountry', min: 40, max: 150, slope: 30, scenes: ['slope', 'timber', 'canyon', 'cliff', 'lake'], about: 'The hardest one. Steep, and out to 150 yards.' },
 };
-const BIG = ['bigelk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail', 'goat', 'raptor'];
+const HUGE = ['moose', 'bigelk', 'bison', 'bigfoot'];
+const BIG = [...HUGE, 'bear', 'bighorn', 'whitetail', 'goat', 'raptor'];
 const ALL = ['whitetail', 'elk', 'bear', 'boar', 'bighorn', 'bison', 'coyote', 'turkey', 'bigfoot', 'antelope', 'goat', 'raptor'];
 // these face the shooter, so they are never set up backwards
-const FACING = ['bear', 'coyote', 'bigfoot'];
+const FACING = ['bear', 'coyote', 'bigfoot', 'steel', 'bomb'];
+// The kinds of shot seen at the big mountain events. from/to: yards; up/down: steepest angle as a part of the course's own.
+export const SCENES = {
+  meadow: { name: 'Open meadow', from: 0, to: 200, up: 0.3, down: 0.3 },
+  slope: { name: 'Ski slope', from: 0, to: 200, up: 1, down: 1 },
+  timber: { name: 'Through the timber', from: 0, to: 60, up: 0.4, down: 0.4 },
+  lake: { name: 'Across the lake', from: 30, to: 200, up: 0.1, down: 0.1 },
+  canyon: { name: 'Across the canyon', from: 34, to: 200, up: 0.5, down: 0.5 },
+  cliff: { name: 'Off the cliff', from: 24, to: 75, cliff: true },
+};
 
 export function makeCourse(id, count, seed) {
-  const c = COURSES[id], R = rng(seed), out = [];
-  let prev = '';
+  const c = COURSES[id], R = rng(seed), out = [], pick = l => l[Math.floor(R() * l.length)], D = Math.PI / 180;
+  let prev = '', last = '', extra = 0;
   for (let i = 0; i < count; i++) {
-    const yards = Math.round(c.min + R() * (c.max - c.min));
-    const pool = (yards > 55 ? BIG : ALL).filter(a => a !== prev);
-    const animal = prev = pool[Math.floor(R() * pool.length)];
-    const ang = (R() * 2 - 1) * c.slope * Math.PI / 180;
-    out.push({ yards, animal, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD,
-      yaw: (R() * 2 - 1) * 0.45 + (R() < 0.5 && !FACING.includes(animal) ? Math.PI : 0), seed: Math.floor(R() * 1e6) });
+    let yards = Math.round(c.min + R() ** (c.trail ? 1.9 : 1) * (c.max - c.min)), animal, scene, name;
+    if (c.trail && (i === count - 1 || i % 5 === 2)) { // the famous ones: Bigfoot, the elk, and the very close little ones
+      [animal, yards] = i === count - 1 ? ['bigfoot', 101] : extra++ === 0 ? ['bigelk', 88] : [pick(['coyote', 'turkey']), Math.round(4 + R() * 5)];
+      scene = yards > 60 ? 'meadow' : 'timber'; name = yards === 101 ? 'Bigfoot at 101' : yards === 88 ? 'The long elk' : 'Up close';
+    } else if (i % 5 === 2) { // novelty shots, like the prize shots at the real thing
+      animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' ? 'timber' : 'slope'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
+      yards = Math.round(animal === 'steel' ? Math.max(c.min, Math.min(c.max, 25 + R() * 20)) : c.max * (0.84 + R() * 0.1));
+    } else {
+      if (i === count - 1) { animal = 'moose'; yards = Math.round(c.max * (0.88 + R() * 0.12)); }   // every course ends on the big moose
+      else animal = pick((yards > 85 ? HUGE : yards > 55 ? BIG : ALL).filter(a => a !== prev));
+      scene = pick(animal === 'moose' && i === count - 1 ? ['meadow', 'lake'].filter(k => yards >= SCENES[k].from && (c.scenes ?? ['meadow', 'lake']).includes(k)) : (c.scenes ?? Object.keys(SCENES)).filter(k => k !== last && yards >= SCENES[k].from && yards <= SCENES[k].to));
+      name = SCENES[scene].name;
+    }
+    prev = animal; last = scene; const q = SCENES[scene], t = R() * 2 - 1;
+    const ang = (q.cliff ? -(c.slope * 0.7 + 8 + R() * 6) : t * c.slope * (t > 0 ? q.up : q.down)) * D;
+    out.push({ yards, animal, scene, name, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD,
+      yaw: animal === 'steel' || animal === 'bomb' ? 0 : (R() * 2 - 1) * 0.45 + (R() < 0.5 && !FACING.includes(animal) ? Math.PI : 0), seed: Math.floor(R() * 1e6) });
   }
   return out;
 }
 
+// Lakes: the height of the water, or null
+export const waterLevel = st => st.scene === 'lake' ? Math.min(0, st.rise) - 0.75 : null;
 // Ground height. The lane from archer to target always stays below a straight line between them.
 export function groundHeight(st, x, z) {
-  const u = -z / st.run, R = st.rise;
-  let y;
+  const u = -z / st.run, R = st.rise, k = st.scene, ax = Math.abs(x);
+  let y, open = 3.5, hills = 1, tiltK = 0.7;
   if (u <= 0) y = -u * st.run * -0.05 * Math.sign(R || 1);
+  else if (k === 'cliff' && u <= 1) y = R * Math.min(1, Math.max(0, -z - 1.7) / (st.run * 0.42)) ** 0.9;
   else if (u <= 1) y = R * u - 0.05 * st.run * 4 * u * (1 - u) * smooth(1.5, 9, -z);
   else y = R + (u - 1) * st.run * (0.12 + Math.max(0, R / st.run) * 0.8);
-  const side = smooth(3.5, 32, Math.abs(x));
-  const tilt = (h2(st.seed, 1, 5) - 0.5) * 0.7;
-  return y + side * ((fbm(x / 28, z / 28, st.seed) - 0.35) * 16 + x * tilt);
+  if (k === 'canyon' && u > 0 && u < 1) y -= Math.min(26, 0.3 * st.run) * smooth(2, st.run * 0.3, -z) * smooth(2.5, st.run * 0.3, st.run + z);
+  if (k === 'lake') { y -= 3.2 * smooth(3.5, 9, -z) * smooth(3.5, 9, st.run + z) * (1 - smooth(34, 52, ax)); open = 40; tiltK = 0; }
+  if (k === 'meadow') { open = 14; hills = 0.55; tiltK = 0.15; }
+  if (k === 'slope') { open = 9; hills = 0.8; tiltK = 0.3; }
+  if (k === 'timber') { hills = 0.45; tiltK = 0.35; }
+  if (k === 'cliff' || k === 'canyon') tiltK = 0.2;
+  const side = smooth(open, open + 30, ax), tilt = (h2(st.seed, 1, 5) - 0.5) * tiltK;
+  return y + side * hills * ((fbm(x / 28, z / 28, st.seed) - 0.35) * 16) + side * Math.max(-55, Math.min(55, x)) * tilt + smooth(70, 260, ax) * 26 * fbm(x / 90, z / 90, st.seed + 2);
 }

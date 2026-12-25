@@ -21,6 +21,9 @@ button{font:700 18px system-ui,sans-serif;min-height:54px;padding:0 24px;border-
 button:disabled{opacity:.45}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #msg{min-height:1.5em;color:#ffc48f}
+#bino{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle closest-side,transparent 0 93%,rgba(0,0,0,.55) 97%,#040504 100%)}
+#bino button{position:absolute;bottom:18px;pointer-events:auto;background:rgba(22,26,17,.92)}
+#lower{right:18px}#zoom{left:18px}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:6px 16px;display:none;justify-content:space-between;align-items:end;gap:12px;pointer-events:none;font-size:15px;text-shadow:0 1px 3px #000}
 small{color:#a5a693;font-size:14px}
 [hidden]{display:none!important}
@@ -35,6 +38,7 @@ small{color:#a5a693;font-size:14px}
   <p id="msg" role="status">Loading…</p>
   <small>For a training bow that is made to be released without an arrow. Never release a real bow this way: it can break and hurt you. Check that the phone is locked in tight.</small>
 </div></div>
+<div id="bino" hidden><button id="lower">Put down</button><button id="zoom"></button></div>
 <div id="bar"><span id="tip"></span></div>
 </div>
 <script type="module" src="app.js"></script>
