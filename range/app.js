@@ -10,7 +10,7 @@ const FPS = 0.3048;
 // ---------- saved settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
-const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
+const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null, turn: 90 });
 cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: [...(cfg.bow?.colors || SIGHT_DEFAULT.colors)] };
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
@@ -20,7 +20,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-document.body.prepend(renderer.domElement);
+$('app').prepend(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.3, 3000);
 scene.add(camera);
 let world = null, level = 0;
@@ -355,7 +355,9 @@ function learned() {
 
 // ---------- phone sensors ----------
 const fusion = new K.AimFusion(); let yaw0 = 0, view = null, lastMotion = 0, motions = 0;
-const screenUp = () => { const a = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180; return [Math.sin(a), Math.cos(a), 0]; };
+const upAt = turn => { const a = ((screen.orientation?.angle ?? window.orientation ?? 0) + turn) * Math.PI / 180; return [Math.sin(a), Math.cos(a), 0]; }, screenUp = () => upAt(turned);
+// The picture is always horizontal. If the phone will not rotate it, use gravity to see which way up it is.
+function rightWayUp() { if (turned && K.dot(K.qrot(K.qinv(fusion.q), [0, 1, 0]), upAt(-turned)) > 0.5) { cfg.turn = -turned; saveCfg(); view = null; layout(); } }
 function rawAim() { return { d: K.qrot(fusion.q, cfg.cal?.dir || [0, 0, -1]), u: K.qrot(fusion.q, cfg.cal?.up || screenUp()) }; }
 const spin = (v, a) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], -v[0] * Math.sin(a) + v[2] * Math.cos(a)];
 // A phone does not know which way the target is, only which way is up. Turn the scene so the target is
@@ -372,7 +374,7 @@ function onMotion(e) {
   const r = e.rotationRate, a = e.acceleration, g = e.accelerationIncludingGravity;
   if (a?.x == null && g?.x == null) return; motions++;
   if (!fusion.step(r?.alpha != null ? [r.alpha, r.beta, r.gamma] : null, dt)) return;
-  if (!S.sensors) return;
+  if (!S.sensors) return; rightWayUp();
   const acc = a?.x != null ? Math.hypot(a.x, a.y, a.z) : Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
   const n = rawAim(), d = V3(spin(n.d, yaw0)), u = V3(spin(n.u, yaw0));
   const calm = cfg.steady === 'real' ? 0 : cfg.steady === 'extra' ? 2 : 1;
@@ -398,15 +400,16 @@ async function startSensors() {
 // ---------- touch and mouse ----------
 const touch = { x: 0, y: 0, down: false, at: 0, yaw: 0, pitch: 0 };
 const cv = renderer.domElement, ndc = new THREE.Vector2(), raycaster = new THREE.Raycaster();
-const hover = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); camera.updateMatrixWorld(true); raycaster.setFromCamera(ndc, camera); return (S.mode === 'menu' ? menu : hud).point(raycaster) != null; };
+const at = e => turned === 90 ? [e.clientY, innerWidth - e.clientX] : turned ? [innerHeight - e.clientY, e.clientX] : [e.clientX, e.clientY];   // where a finger is on the turned picture
+const hover = e => { const [x, y] = at(e); ndc.set(x / wide * 2 - 1, 1 - y / high * 2); camera.updateMatrixWorld(true); raycaster.setFromCamera(ndc, camera); return (S.mode === 'menu' ? menu : hud).point(raycaster) != null; };
 cv.addEventListener('pointermove', e => {
   if (!touch.down) { if (e.pointerType === 'mouse') hover(e); return; }
-  const k = info.fov / info.scale / 57.3 / (Math.min(innerWidth, innerHeight) * peepPart / info.peepRatio), dx = (e.clientX - touch.x) * k, dy = (e.clientY - touch.y) * k; if (Math.abs(e.clientX - touch.x) + Math.abs(e.clientY - touch.y) > 3) touch.at = performance.now(); touch.x = e.clientX; touch.y = e.clientY;
+  const k = info.fov / info.scale / 57.3 / (Math.min(wide, high) * peepPart / info.peepRatio), [x, y] = at(e), dx = (x - touch.x) * k, dy = (y - touch.y) * k; if (Math.abs(x - touch.x) + Math.abs(y - touch.y) > 3) touch.at = performance.now(); touch.x = x; touch.y = y;
   const s = e.pointerType === 'mouse' ? 1 : -1; touch.yaw -= dx * s; touch.pitch = Math.max(-1.2, Math.min(1.2, touch.pitch - dy * s));
 });
 cv.addEventListener('pointerdown', e => {
   sound.on(); if (hover(e)) { const p = S.mode === 'menu' ? menu : hud; p.click(); return; }
-  if (S.mode !== 'play' || S.sensors) return; cv.setPointerCapture(e.pointerId); Object.assign(touch, { down: true, at: performance.now(), x: e.clientX, y: e.clientY });
+  if (S.mode !== 'play' || S.sensors) return; cv.setPointerCapture(e.pointerId); const [x, y] = at(e); Object.assign(touch, { down: true, at: performance.now(), x, y });
 });
 cv.addEventListener('pointerup', () => { if (touch.down && performance.now() - touch.at > 300) shoot(); touch.down = false; });
 cv.addEventListener('pointercancel', () => { touch.down = false; });
@@ -419,8 +422,12 @@ function updateTouch(now) {
 
 // ---------- screen layout ----------
 let peepPart = 0.9;                                     // width of the peep opening as a part of the screen's short side
+let turned = 0, wide = innerWidth, high = innerHeight;  // turned: degrees the app turns its own picture on an upright phone screen
 function layout() {
-  const w = innerWidth, h = innerHeight, tall = h > w; camera.aspect = w / h;
+  const old = turned; turned = innerHeight > innerWidth && matchMedia('(pointer: coarse)').matches ? cfg.turn : 0; if (turned !== old) { view = null; det.reset(); }
+  [wide, high] = turned ? [innerHeight, innerWidth] : [innerWidth, innerHeight];
+  Object.assign($('app').style, { width: `${wide}px`, height: `${high}px`, transform: turned === 90 ? `translate(${innerWidth}px, 0) rotate(90deg)` : turned ? `translate(0, ${innerHeight}px) rotate(-90deg)` : 'none' });
+  const w = wide, h = high, tall = h > w; camera.aspect = w / h;
   // Everything on screen shares one scale. Life size: a target looks as big on the phone as the real one
   // would at that distance, with the phone about 30 inches from your eye on the bow.
   peepPart = Math.max(0.6, Math.min(0.84, Math.max(w, h) / Math.min(w, h) - 1.08));
@@ -435,7 +442,7 @@ function layout() {
   tall ? place(hud, side, 0, -H / 2 + side / 2 + m * 3) : place(hud, side, W / 2 - side / 2 - m, 0);
   place(menu, Math.min(W * 0.96, H * 0.94 * menu.w / menu.h), 0, 0);
 }
-addEventListener('resize', layout);
+addEventListener('resize', layout); screen.orientation?.addEventListener?.('change', layout);
 
 // ---------- frame ----------
 // Smoothness comes first: if frames run slow, give up a little sharpness, then some grass.
@@ -471,10 +478,10 @@ let lock; const stayOn = async () => { try { lock = await navigator.wakeLock?.re
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.mode !== 'home') { stayOn(); det.reset(); } });
 async function enter() {
   sound.on(); stayOn(); $('home').hidden = true; $('bar').style.display = 'flex';
-  try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.(screen.orientation.type); } catch { /* fine without */ }
+  try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* fine without */ }
   layout(); openMenu(homeScreen);
 }
 $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; const err = await startSensors(); $('msg').textContent = err; if (!err) { S.sensors = true; enter(); } };
 $('flat').onclick = () => { S.sensors = false; enter(); };
 requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
