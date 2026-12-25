@@ -13,6 +13,8 @@ const LOOK = {
   long: { seed: 41.7, top: '#2c67b4', low: '#cfe0ec', haze: '#b2c5d5', grass: '#67754a', dry: '#87835f', rock: '#8e8d8c', dirt: '#867765', tree: '#84987f', amp: 1.15, snow: 0.7, line: 0.52, gold: 0, aspen: 0.14, rocky: true },
   night: { seed: 9.3, top: '#040814', low: '#16233f', haze: '#0d1526', grass: '#5d6f3c', dry: '#7d7f50', rock: '#85827c', dirt: '#7d6a52', tree: '#8a9c80', amp: 0.7, snow: 1.1, line: 0.6, gold: 0, aspen: 0.25, night: true },
   trail: { seed: 27.9, top: '#3d7fca', low: '#dde5e2', haze: '#c0cbc9', grass: '#99884a', dry: '#bda463', rock: '#8f8677', dirt: '#9a7450', tree: '#a3a584', amp: 0.42, snow: 9, line: 0.8, gold: 0, aspen: 0, oak: true },
+  texas: { seed: 35.5, top: '#3a7ccb', low: '#e2e6dc', haze: '#c6cdc4', grass: '#8b8449', dry: '#b09a62', rock: '#a79f90', dirt: '#a58560', tree: '#8f9a70', amp: 0.34, snow: 9, line: 0.85, gold: 0, aspen: 0, oak: true, rocky: true },
+  safari: { seed: 12.7, top: '#3f84cf', low: '#d5e3e4', haze: '#b9cbc8', grass: '#62783a', dry: '#87904f', rock: '#8d877c', dirt: '#86694c', tree: '#7f9c62', amp: 0.4, snow: 9, line: 0.85, gold: 0, aspen: 0, oak: true, green: true },
   steep: { seed: 63.2, top: '#3472bd', low: '#d5dfe0', haze: '#b3c1c6', grass: '#6b7340', dry: '#94895a', rock: '#8c8378', dirt: '#8a7055', tree: '#87997b', amp: 1.0, snow: 0.9, line: 0.66, gold: 0, aspen: 0.08, rocky: true },
 };
 let gl; export const useRenderer = r => { gl = r; };
@@ -243,12 +245,12 @@ export function makeStation(st, course) {
   g.add(cards('trees', TREES(), trees, 0.012)); const k = run / 2 + 26, near = trees.filter(t => Math.abs(t.x) < k && Math.abs(t.z + run / 2) < k); if (near.length) g.add(treeShadows(near, toSun));
 
   // grass, flowers and brush, thickest close to you
-  const plants = [], brush = L.oak ? 4 : scene === 'timber' ? 6 : L.gold || L.rocky ? 4 : 5;
+  const an = getAnimal(st.animal), low = an.box.max.y < 0.5, plants = [], brush = L.green ? 5 : L.oak ? 4 : scene === 'timber' ? 6 : L.gold || L.rocky ? 4 : 5;
   for (let i = 0; i < 34000 && plants.length < 8500; i++) {
     const deep = R() ** 1.7, z = 7 - deep * (run + 26), wide = 5 + deep * 26 + 4, x = (R() * 2 - 1) * wide, r0 = Math.hypot(x, z); if (r0 < 1.9) continue; const y = hgt(x, z); if (water != null && y < water + 0.02) continue;
     const slope = Math.hypot(hgt(x + 0.5, z) - y, hgt(x, z + 0.5) - y) * 2, [r, d] = paint(x, y, z, slope); if (r > 0.5 + R() * 0.3 || d > 0.35 + R() * (wood ? 0.9 : 0.4)) continue;
-    const atTarget = Math.hypot(x, z + run) < 4.5, p = noise(x / 3, z / 3, st.seed + 3), q = R(), bloom = noise(x / 5, z / 5, st.seed + 8) > 0.6; let cell = L.oak ? (p < 0.25 ? 1 : 2) : p < 0.5 ? 0 : p < 0.8 ? 1 : 2, h = 0.3 + R() * 0.34; if (bloom && !(L.oak && wood) && q < (scene === 'meadow' ? 0.5 : 0.22)) cell = q < 0.12 ? 7 : 3; if (q > 0.93 && noise(x / 6, z / 6, st.seed + 12) > 0.6 && !atTarget && Math.abs(x) > 2.4) { cell = brush; h = 0.45 + R() * 0.8; } if (wood && q < 0.3 && !L.oak) { cell = 6; h = 0.4 + R() * 0.3; }
-    if (atTarget) h = Math.min(h, 0.2 + R() * 0.08); if (z > -run && Math.abs(x) < 1.2) h = Math.min(h, 0.42); c.multiplyScalar(2.5).lerp(C('#e2e0cf'), 0.5); plants.push({ x, z, y: y - 0.03, h, w: h * (cell >= 4 && cell < 6 ? 1.15 : 1.35), cell, flip: R() < 0.5, c: c.clone().multiplyScalar(1 + R() * 0.22) });
+    const atTarget = Math.hypot(x, z + run) < 4.5, p = noise(x / 3, z / 3, st.seed + 3), q = R(), bloom = noise(x / 5, z / 5, st.seed + 8) > 0.6; let cell = L.oak && !L.green ? (p < 0.25 ? 1 : 2) : p < 0.5 ? 0 : p < 0.8 ? 1 : 2, h = 0.3 + R() * 0.34; if (bloom && !(L.oak && wood) && q < (scene === 'meadow' ? 0.5 : 0.22)) cell = q < 0.12 ? 7 : 3; if (q > 0.93 && noise(x / 6, z / 6, st.seed + 12) > 0.6 && !atTarget && Math.abs(x) > 2.4) { cell = brush; h = 0.45 + R() * 0.8; } if (wood && q < 0.3 && (!L.oak || L.green)) { cell = 6; h = 0.4 + R() * 0.3; }
+    if (atTarget) h = Math.min(h, low ? 0.09 + R() * 0.04 : 0.2 + R() * 0.08); if (z > -run && Math.abs(x) < 1.2) h = Math.min(h, 0.42); c.multiplyScalar(2.5).lerp(C('#e2e0cf'), 0.5); plants.push({ x, z, y: y - 0.03, h, w: h * (cell >= 4 && cell < 6 ? 1.15 : 1.35), cell, flip: R() < 0.5, c: c.clone().multiplyScalar(1 + R() * 0.22) });
   }
   const greens = cards('plants', PLANTS(), plants, 0.05); g.add(greens);
 
@@ -268,7 +270,7 @@ export function makeStation(st, course) {
   }
   if (wood) { const logs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 7, 12), rockMat('#7a6a58'), 7); for (let i = 0; i < 7; i++) { const x = (R() < 0.5 ? -1 : 1) * (5.5 + R() * 11), z = -4 - R() * run; logs.setMatrixAt(i, M.compose(V.set(x, hgt(x, z) + 0.2, z), Q.setFromEuler(F.set(Math.PI / 2, 0, R() * 1.2 - 0.6 + (Math.abs(x) > 9 ? 1 : 0))), E.set(1, 1, 1))); } logs.castShadow = logs.receiveShadow = true; logs.frustumCulled = false; g.add(logs); }
 
-  const an = getAnimal(st.animal), holder = new THREE.Group(), at = [0, st.rise, -run];
+  const holder = new THREE.Group(), at = [0, st.rise, -run];
   holder.add(an.group); an.group.traverse(o => { o.userData.keep = true; }); holder.position.set(...at); holder.rotation.y = st.yaw; g.add(holder);
   if (an.steel || st.animal === 'bomb') holder.rotation.y = 0;
   if (L.night) { // a rope light on the ground round the target, a warm lamp, and small markers up the lane
@@ -280,13 +282,13 @@ export function makeStation(st, course) {
   const cs = Math.cos(holder.rotation.y), sn = Math.sin(holder.rotation.y);
   const local = p => { const x = p[0] - at[0], z = p[2] - at[2]; return [x * cs - z * sn, p[1] - at[1], x * sn + z * cs]; };
   const world = p => [p[0] * cs + p[2] * sn + at[0], p[1] + at[1], -p[0] * sn + p[2] * cs + at[2]];
-  const target = world([an.vital.x, an.vital.y, 0]), tall = an.box.max.y - an.box.min.y;
+  const reach = Math.max(4, Math.hypot(an.box.max.x - an.box.min.x, an.box.max.y) + 0.5), target = world([an.vital.x, an.vital.y, 0]), tall = an.box.max.y - an.box.min.y;
   return {
     group: g, kind: 'course', target, wind, thin() { greens.count = Math.floor(plants.length * 0.55); }, rise: st.rise, bg: L.haze, fog: [70, 900], animal: an, ground: hgt,
     looks: [Math.max(tall, an.box.max.x - an.box.min.x) * 1.25, an.vital.r8 * 8, an.vital.r8 * 3.6],   // how much the binoculars show, in metres
     hit(a, b) {
       const la = local(a), lb = local(b);
-      if (Math.min(Math.hypot(...la), Math.hypot(...lb)) < 4) { const p = hitAnimal(an, la, lb); if (p) return { p: world(p), animal: { x: p[0], y: p[1] } }; }
+      if (Math.min(Math.hypot(...la), Math.hypot(...lb)) < reach) { const p = hitAnimal(an, la, lb); if (p) return { p: world(p), animal: { x: p[0], y: p[1] } }; }
       for (const [x, z, r, top] of trunks) if (b[1] < top && Math.hypot(b[0] - x, b[2] - z) < r) return { p: b, animal: null, tree: true };
       if (water != null && b[1] < water) return { p: b, animal: null, water: true };
       if (b[1] < hgt(b[0], b[2])) return { p: b, animal: null };

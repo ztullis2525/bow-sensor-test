@@ -127,7 +127,7 @@ function homeScreen(g, p) {
   const needs = S.sensors && !cfg.cal;
   if (needs) row('Set up my bow', 'Do this first. It takes under a minute.', startSetup, true);
   row('Indoor 3-spot', '20 yards, three spots, two-minute ends', () => openMenu(indoorScreen));
-  row('Mountain 3D course', 'Six courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
+  row('Mountain 3D course', 'Eight courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
   row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]} housing`, () => openMenu(pinScreen));
   row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
@@ -143,7 +143,7 @@ function indoorScreen(g, p) {
 const pick = { course: 'warmup', count: 10 };
 function courseScreen(g, p) {
   head(p, 'Mountain 3D course', homeScreen);
-  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 3 * 340, 130 + Math.floor(i / 3) * 112, 320, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id }));
+  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 4 * 253, 130 + Math.floor(i / 4) * 112, 241, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 29 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
   [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 415, 320, 76, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
   p.text('Sight', 50, 534, 30, '#c9c8b8');
@@ -271,7 +271,7 @@ class Course {
   next() {
     lower();
     setWorld(makeStation(this.st, this.id)); this.last = null; this.phase = 'shoot'; this.t = 0;
-    const d = V3(world.target).sub(S.eye).length() / K.YD; this.los = d; this.aimFor = K.shootFor(d, world.target[1] - S.eye.y);
+    const d = V3(world.target).sub(S.eye).length() / K.YD; this.los = d; this.aimFor = K.shootExact(arr(S.eye), world.target, speed());
     this.dial = null; this.setSight();
     face(); if (S.mode === 'play') this.hud();
   }

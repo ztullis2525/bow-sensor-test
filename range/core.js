@@ -60,6 +60,16 @@ export function shootFor(losYards, riseMetres) {
   return Math.sqrt(Math.max(1, los * los - riseMetres * riseMetres)) / YD;
 }
 
+// The same, worked out from the real flight instead of the shortcut, which is several inches off on long steep shots.
+export function shootExact(eye, target, speed) {
+  const d = sub(target, eye), flat = Math.hypot(d[0], d[2]), dir = norm(d);
+  const over = e => { const a = launchArrow(eye, dir, [0, 1, 0], e, speed); let q = a.p; const far = p => Math.hypot(p[0] - eye[0], p[2] - eye[2]); while (far(a.p) < flat && a.p[1] > target[1] - 60) { q = a.p; stepArrow(a, STEP); } const t = (flat - far(q)) / (far(a.p) - far(q)); return q[1] + (a.p[1] - q[1]) * t - target[1]; };
+  let lo = -0.02, hi = 0.35; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; over(m) < 0 ? lo = m : hi = m; }
+  let y0 = shootFor(len(d) / YD, d[1]), f0 = sightElevation(y0, speed) - lo, y1 = y0 * 0.97 - 0.5;
+  for (let i = 0; i < 4; i++) { const f1 = sightElevation(y1, speed) - lo; if (Math.abs(f1) < 1e-7 || f1 === f0) break; const y2 = y1 - f1 * (y1 - y0) / (f1 - f0); y0 = y1; f0 = f1; y1 = Math.max(1, y2); }
+  return y1;
+}
+
 // ---------- indoor 3-spot ----------
 export const SPOTS = [[0, 0.115], [-0.115, -0.1], [0.115, -0.1]];
 const RINGS = [[0.02, 10], [0.04, 9], [0.06, 8], [0.08, 7], [0.10, 6]]; // radius, score
@@ -193,6 +203,10 @@ export const COURSES = {
   long: { name: 'Summit', min: 40, max: 130, slope: 22, about: 'Long bombs above the trees.' },
   night: { name: 'Night Shoot', min: 15, max: 60, slope: 10, scenes: ['meadow', 'slope', 'timber'], about: 'After dark. Rope lights show you the target.' },
   trail: { name: 'Western Trail', min: 4, max: 101, slope: 9, scenes: ['meadow', 'timber', 'lake'], trail: true, top: 11, about: 'Oak country, 4 yards to Bigfoot at 101. Scores 11, 10, 8.' },
+  texas: { name: 'Texas Exotics', min: 20, max: 85, slope: 8, scenes: ['meadow', 'timber', 'canyon'], end: 'nilgai', about: 'Nilgai, axis, aoudad and more in the hill country.',
+    cast: { near: ['axis', 'blackbuck', 'fallow', 'boar', 'whitetail', 'turkey', 'aoudad'], far: ['nilgai', 'oryx', 'aoudad', 'axis', 'fallow'] } },
+  safari: { name: 'Safari & Dinos', min: 15, max: 90, slope: 6, scenes: ['meadow', 'timber', 'lake'], end: 'giraffe', about: 'Giraffe, rhino, T. rex and friends.', special: ['trex', 'Look out: T. rex'],
+    cast: { near: ['raptor', 'stego', 'duckbill', 'gator', 'bigfoot'], far: ['rhino', 'giraffe', 'trex', 'duckbill'] } },
   steep: { name: 'Backcountry', min: 40, max: 150, slope: 30, scenes: ['slope', 'timber', 'canyon', 'cliff', 'lake'], about: 'The hardest one. Steep, and out to 150 yards.' },
 };
 const HUGE = ['moose', 'bigelk', 'bison', 'bigfoot'];
@@ -218,13 +232,15 @@ export function makeCourse(id, count, seed) {
     if (c.trail && (i === count - 1 || i % 5 === 2)) { // the famous ones: Bigfoot, the elk, and the very close little ones
       [animal, yards] = i === count - 1 ? ['bigfoot', 101] : extra++ === 0 ? ['bigelk', 88] : [pick(['coyote', 'turkey']), Math.round(4 + R() * 5)];
       scene = yards > 60 ? 'meadow' : 'timber'; name = yards === 101 ? 'Bigfoot at 101' : yards === 88 ? 'The long elk' : 'Up close';
+    } else if (c.special && i % 5 === 2) {
+      [animal, name] = c.special; yards = Math.max(30, yards); scene = 'meadow';
     } else if (i % 5 === 2) { // novelty shots, like the prize shots at the real thing
-      animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' ? 'timber' : 'slope'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
+      animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' ? 'timber' : !c.scenes || c.scenes.includes('slope') ? 'slope' : 'meadow'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
       yards = Math.round(animal === 'steel' ? Math.max(c.min, Math.min(c.max, 25 + R() * 20)) : c.max * (0.84 + R() * 0.1));
     } else {
-      if (i === count - 1) { animal = 'moose'; yards = Math.round(c.max * (0.88 + R() * 0.12)); }   // every course ends on the big moose
-      else animal = pick((yards > 85 ? HUGE : yards > 55 ? BIG : ALL).filter(a => a !== prev));
-      scene = pick(animal === 'moose' && i === count - 1 ? ['meadow', 'lake'].filter(k => yards >= SCENES[k].from && (c.scenes ?? ['meadow', 'lake']).includes(k)) : (c.scenes ?? Object.keys(SCENES)).filter(k => k !== last && yards >= SCENES[k].from && yards <= SCENES[k].to));
+      if (i === count - 1) { animal = c.end ?? 'moose'; yards = Math.round(c.max * (0.88 + R() * 0.12)); }   // every course ends on the big moose
+      else animal = pick((c.cast ? c.cast[yards > 45 ? 'far' : 'near'] : yards > 85 ? HUGE : yards > 55 ? BIG : ALL).filter(a => a !== prev));
+      scene = pick(i === count - 1 ? ['meadow', 'lake'].filter(k => yards >= SCENES[k].from && (c.scenes ?? ['meadow', 'lake']).includes(k)) : (c.scenes ?? Object.keys(SCENES)).filter(k => k !== last && yards >= SCENES[k].from && yards <= SCENES[k].to));
       name = SCENES[scene].name;
     }
     prev = animal; last = scene; const q = SCENES[scene], t = R() * 2 - 1;

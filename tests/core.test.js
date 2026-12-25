@@ -20,6 +20,13 @@ test('wrong sight setting misses the right way', () => {
 test('slope-corrected distance works uphill and down', () => {
   for (const r of [25, -25]) { const h = fly(80, r, K.shootFor(80, r))[1]; assert.ok(Math.abs(h) < 0.12, `rise ${r}: ${h}`); }
 });
+test('every target on every course: a perfect hold lands within 5 mm, however steep', () => {
+  for (const id in K.COURSES) for (const s of K.makeCourse(id, 10, 7)) for (const speed of [70, 88]) {
+    const eye = [0, 1.6, 0], t = [0, s.rise + 1, -s.run], y = K.shootExact(eye, t, speed), a = K.launchArrow(eye, K.sub(t, eye), [0, 1, 0], K.sightElevation(y, speed), speed); let q;
+    do { q = a.p; K.stepArrow(a, K.STEP); } while (a.p[2] > t[2]);
+    const k = (q[2] - t[2]) / (q[2] - a.p[2]), h = q[1] + (a.p[1] - q[1]) * k; assert.ok(Math.abs(h - t[1]) < 0.005, `${id} ${s.yards} yd missed by ${((h - t[1]) * 1000).toFixed(1)} mm`);
+  }
+});
 test('canting the bow right sends the arrow right', () => assert.ok(fly(60, 0, 60, [0.2, 1, 0])[0] > 0.1));
 
 test('indoor rings and line cutters', () => {
@@ -98,8 +105,8 @@ test('courses: every shot type fits its course, and the famous shots are there',
     for (const s of l) { assert.ok(K.SCENES[s.scene], `${id}: no scene`); assert.ok(s.animal && s.name); assert.ok(!c.scenes || c.scenes.includes(s.scene)); }
     const end = l.at(-1);
     if (c.trail) { assert.equal(end.animal, 'bigfoot'); assert.equal(end.yards, 101); assert.ok(l.some(s => s.animal === 'bigelk' && s.yards === 88)); assert.ok(!l.some(s => s.animal === 'steel' || s.animal === 'bomb')); }
-    else { assert.equal(end.animal, 'moose'); assert.ok(end.yards >= c.max * 0.87); assert.equal(l[2].animal, 'steel'); }
-    for (const s of l) if (s.yards > 85 && s.animal !== 'bomb') assert.ok(['moose', 'bigelk', 'bison', 'bigfoot'].includes(s.animal), `${s.animal} at ${s.yards}`);
+    else { assert.equal(end.animal, c.end ?? 'moose'); assert.ok(end.yards >= c.max * 0.87); assert.equal(l[2].animal, c.special ? c.special[0] : 'steel'); }
+    for (const s of l) if (s.yards > 85 && s.animal !== 'bomb' && !c.cast) assert.ok(['moose', 'bigelk', 'bison', 'bigfoot'].includes(s.animal), `${s.animal} at ${s.yards}`);
   }
 });
 test('steel target: outside the hole scores nothing', () => { const v = { x: 0, y: 1, r12: 0.02, r10: 0.05, r8: 0.08, out: 0 }; assert.equal(K.scoreAnimal(v, 0, 1), 12); assert.equal(K.scoreAnimal(v, 0.3, 1), 0); });
