@@ -43,6 +43,7 @@ const NOVELTY = {
 const photos = {}, wait = ms => new Promise(r => setTimeout(r, ms));
 // crossOrigin: some web hosts pass pictures on from a second address, and without it the browser will not let us read the shape.
 const picture1 = (url, again = 1) => new Promise(done => { const im = new Image(), end = ok => { clearTimeout(late); im.onload = im.onerror = null; ok ? done(im) : again ? picture1(url, 0).then(done) : done(null); }, late = setTimeout(end, 9000, false); im.crossOrigin = 'anonymous'; im.onload = () => end(true); im.onerror = () => end(false); im.src = new URL(url, import.meta.url).href; });
+export const getPicture = picture1;
 const fetchPhoto = id => { if (!HERD[id]) return Promise.resolve(); if (photos[id]) return photos[id].ready; const o = photos[id] = {}, get = k => picture1(`./foam/${id}${k}.webp`);
   o.ready = Promise.all([get(''), get('_g')]).then(([im, gm]) => { if (im && gm) Object.assign(o, { im, gm }); else delete photos[id]; });
   o.carved = get('_n').then(nm => { o.nm = nm; if (nm) o.carve?.(nm); }); return o.ready; };

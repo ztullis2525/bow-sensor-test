@@ -160,3 +160,7 @@ test('target pictures can be read when the web host passes them on from another 
   assert.ok(s.indexOf("im.crossOrigin = 'anonymous'") > 0 && s.indexOf("im.crossOrigin = 'anonymous'") < s.indexOf('im.src ='), 'crossOrigin must be set before src');
   assert.match(s, /Promise\.race\(\[first, wait\(6000\)\]\)/);
 });
+
+test('every course has its scenery painted beforehand', () => {
+  for (const n of ['trees', 'plants', ...Object.keys(K.COURSES)]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
+});

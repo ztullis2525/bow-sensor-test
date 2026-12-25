@@ -3,7 +3,7 @@
 // That leaves nearly all of the phone's effort for smooth movement.
 import * as THREE from './vendor/three.min.js';
 import { groundHeight, waterLevel, rng, noise, fbm, smooth } from './core.js';
-import { getAnimal, hitAnimal } from './animals.js';
+import { getAnimal, hitAnimal, getPicture } from './animals.js';
 
 const once = fn => { let v; return () => v ??= fn(); };
 const lam = (c, o) => new THREE.MeshLambertMaterial({ color: c, ...o });
@@ -24,10 +24,16 @@ let gl; export const useRenderer = r => { gl = r; };
 // ---------- far mountains, clouds and sky ----------
 // Across: the half circle in front of you, mirrored behind. Up: fine near the skyline, coarse overhead.
 const upAt = v => (-14 + 104 * (0.3 * v + 0.7 * v ** 4)) * Math.PI / 180;
+// Working these pictures out takes seconds, so they are painted beforehand by tools/bake-scenery.cjs and fetched while the player is in the menu.
+// If one does not arrive, it is painted on the spot instead.
+const ready = {}, asked = {};
+const fetchPicture = name => ready[name] ? Promise.resolve() : asked[name] ??= getPicture(`./scenery/${name}.webp`).then(async im => { delete asked[name]; if (!im) return; await im.decode?.().catch(() => {}); ready[name] = im; });
+export const fetchScenery = course => Promise.all(['trees', 'plants', ...(course ? [course] : [])].map(fetchPicture));
 const views = {};   // only the current course's picture is kept, to save the phone's memory
 function farView(course) {
   if (views[course]) return views[course];
-  for (const k in views) { views[k].renderTarget.dispose(); delete views[k]; }
+  for (const k in views) { (views[k].renderTarget ?? views[k]).dispose(); delete views[k]; }
+  if (ready[course]) { const t = new THREE.Texture(ready[course]); t.wrapS = THREE.MirroredRepeatWrapping; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.keep = true; t.needsUpdate = true; return views[course] = t; }
   const L = LOOK[course], c = k => new THREE.Color(k), W = Math.min(4096, gl.capabilities.maxTextureSize), H = W / 4;
   const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, wrapS: THREE.MirroredRepeatWrapping });
   const mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { top: { value: c(L.top) }, low: { value: c(L.low) }, haze: { value: c(L.haze) }, grass: { value: c(L.grass) }, rock: { value: c(L.rock) }, amp: { value: L.amp }, snow: { value: L.snow }, line: { value: L.line }, gold: { value: L.gold }, seed: { value: L.seed }, night: { value: L.night ? 1 : 0 } },
@@ -117,18 +123,19 @@ function oak(g, R, o) { // as wide as it is tall, so it is painted squeezed
   const leaves = (n, lo, hi) => { for (let i = 0; i < n; i++) { const b = blobs[Math.floor(R() * blobs.length)], a = R() * 6.28, r = Math.sqrt(R()) * 36, x = b[0] + Math.cos(a) * r, y = b[1] + Math.sin(a) * r * 0.75; if (x < 14 || x > 498 || y < 12 || y > 400 || noise(x / 22, y / 20, o.s) < 0.3) continue; const l = lo + (hi - lo) * (0.4 * R() + 0.6 * Math.max(0, Math.min(1, 0.5 - Math.sin(a) * r / 60))); g.fillStyle = hsl(o.hue + R() * 16, o.sat + R() * 9, l, 0.95); g.beginPath(); g.ellipse(x, y, 2 + R() * 1.5, 1.2 + R(), R() * 3, 0, 7); g.fill(); } };
   const at = g.getTransform(), seed = R() * 1e6 | 0, R0 = R; R = rng(seed); limb(cx, foot + 6, -Math.PI / 2 + (R() - 0.5) * 0.2, 150, 26, 0); leaves(8000, 17, 32); R = rng(seed); blobs.length = 0; g.globalAlpha = 0.55; limb(cx, foot + 6, -Math.PI / 2 + (R() - 0.5) * 0.2, 150, 26, 0); g.globalAlpha = 1; leaves(9000, 32, 60); g.setTransform(at); R = R0; g.restore();
 }
+const sheet = im => { const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 4; t.keep = true; t.needsUpdate = true; return t; };
 const picture = (w, h, cw, list) => { // a sheet of pictures. Colour is spread a little past each edge so it never shows dark outlines.
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); const ch = h / Math.ceil(list.length / (w / cw)); list.forEach((f, i) => { g.save(); g.translate(i % (w / cw) * cw, Math.floor(i / (w / cw)) * ch); g.beginPath(); g.rect(6, 8, cw - 12, ch - 8); g.clip(); f(g); g.restore(); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 4; t.keep = true; return t;
 };
-export const TREES = once(() => { const R = rng(11); return picture(2048, 3072, 512, [
+export const TREES = once(() => { if (ready.trees) return sheet(ready.trees); const R = rng(11); return picture(2048, 3072, 512, [
   g => spruce(g, R), g => spruce(g, R, { w: 128, hue: 138, levels: 62 }), g => spruce(g, R, { w: 200, hue: 118, levels: 48, thin: 0.12 }), g => spruce(g, R, { bare: 0.42, w: 92, hue: 108, levels: 30, trunk: 12, thin: 0.15 }),
   g => aspen(g, R, false), g => aspen(g, R, true), g => spruce(g, R, { bare: 0.55, w: 78, hue: 112, levels: 24, trunk: 13, bark: '#7a6350' }), g => spruce(g, R, { w: 70, levels: 40, thin: 0.86, bare: 0.12, hue: 60 }),
   g => oak(g, R, { hue: 66, sat: 13, bark: '#857a69', s: 3 }), g => oak(g, R, { hue: 72, sat: 15, bark: '#75695a', s: 6 }), g => spruce(g, R, { bare: 0.3, w: 120, hue: 104, levels: 26, trunk: 11, thin: 0.35, bark: '#7d6a58' })]); });
 const blades = (g, R, n, o) => { for (let i = 0; i < n; i++) { const u = i / n, x = 128 + (R() - 0.5) * (o.w ?? 190), h = (o.h ?? 190) * (0.45 + R() * 0.55) * (1 - Math.abs(x - 128) / 260), lean = (R() - 0.5) * (o.lean ?? 80) + (x - 128) * 0.35, l = (o.l ?? 40) * (0.45 + 0.6 * u); const q = g.createLinearGradient(0, 254, 0, 254 - h); q.addColorStop(0, hsl(o.hue, o.s, l * 0.66)); q.addColorStop(0.6, hsl(o.hue + (R() - 0.5) * 14, o.s, l)); q.addColorStop(1, hsl(o.hue - 14, o.s, Math.min(80, l * 1.35))); g.fillStyle = q; const w = 1.6 + R() * 2.2, tx = x + lean, ty = 254 - h; g.beginPath(); g.moveTo(x - w, 256); g.quadraticCurveTo(x - w + lean * 0.25, 254 - h * 0.6, tx, ty); g.quadraticCurveTo(x + w + lean * 0.3, 254 - h * 0.55, x + w, 256); g.fill(); if (o.seed && R() < 0.4) { g.fillStyle = hsl(42, 38, 58); for (let k = 0; k < 7; k++) { g.beginPath(); g.ellipse(tx - lean * 0.02 * k + (k % 2 ? 2 : -2), ty + k * 5, 1.7, 3.4, lean * 0.008, 0, 7); g.fill(); } } } };
 const bush = (g, R, o) => { for (let i = 0; i < 16; i++) { const a = -Math.PI * (0.12 + 0.76 * R()); g.strokeStyle = o.stem; g.lineWidth = 3; g.beginPath(); g.moveTo(128, 254); g.quadraticCurveTo(128 + Math.cos(a) * 40, 220, 128 + Math.cos(a) * 96, 254 + Math.sin(a) * o.h); g.stroke(); } for (let i = 0; i < o.n; i++) { const a = -Math.PI * R(), r = Math.sqrt(R()) * (0.55 + 0.62 * noise(a * 2.6 + 9, o.hue, 3)), x = 128 + Math.cos(a) * r * 112, y = 250 + Math.sin(a) * r * o.h, up = i / o.n, l = o.l * (0.4 + 0.45 * up + 0.35 * -Math.sin(a) * r); g.fillStyle = hsl(o.hue + (R() - 0.5) * 18, o.s, l); g.beginPath(); g.ellipse(x, y, o.r * (0.6 + R() * 0.7), o.r * (o.flat ?? 0.55), R() * 3.1, 0, 7); g.fill(); } };
 const flowers = (g, R, list, n) => { for (let i = 0; i < n; i++) { const x = 40 + R() * 176, h = 90 + R() * 130, c = list[Math.floor(R() * list.length)]; g.strokeStyle = hsl(92, 34, 32); g.lineWidth = 2; g.beginPath(); g.moveTo(x, 256); g.quadraticCurveTo(x, 256 - h / 2, x + (R() - 0.5) * 26, 256 - h); g.stroke(); const tx = x + (R() - 0.5) * 12; if (c === 'lupine') for (let k = 0; k < 26; k++) { g.fillStyle = hsl(252 + R() * 24, 48, 44 + R() * 26); g.beginPath(); g.arc(tx + (R() - 0.5) * 15 * (k / 26 + 0.25), 256 - h + k * 2.4, 2.8, 0, 7); g.fill(); } else for (let k = 0; k < 9; k++) { g.fillStyle = k === 8 ? '#7a4a12' : c; g.beginPath(); g.ellipse(tx + (k === 8 ? 0 : Math.cos(k * 0.79) * 6), 256 - h + (k === 8 ? 0 : Math.sin(k * 0.79) * 4), 4.4, 3, k * 0.79, 0, 7); g.fill(); } } };
-const PLANTS = once(() => { const R = rng(23); return picture(1024, 512, 256, [
+export const PLANTS = once(() => { if (ready.plants) return sheet(ready.plants); const R = rng(23); return picture(1024, 512, 256, [
   g => blades(g, R, 120, { hue: 78, s: 27, l: 38 }), g => blades(g, R, 95, { hue: 70, s: 26, l: 40, lean: 130, h: 150 }), g => blades(g, R, 100, { hue: 52, s: 26, l: 48, seed: true, h: 220 }), g => { blades(g, R, 70, { hue: 80, s: 27, l: 36, h: 150 }); flowers(g, R, ['lupine', 'lupine', '#f2c51d', '#f4f0e4'], 15); },
   g => bush(g, R, { stem: '#6b6252', n: 2400, hue: 80, s: 10, l: 54, r: 3.6, h: 150 }), g => bush(g, R, { stem: '#4d3f30', n: 2600, hue: 86, s: 24, l: 40, r: 4.6, h: 215 }), g => { for (let f = 0; f < 15; f++) { const a = -0.25 - R() * 2.65, L = 130 + R() * 80; for (let k = 3; k < 26; k++) { const u = k / 26, x = 128 + Math.cos(a) * L * u * 0.85, y = 254 + Math.sin(a) * L * u + 62 * u * u, w = 25 * Math.sin(u * 2.9) + 3; for (const s of [-1, 1]) { g.strokeStyle = hsl(88 + R() * 12, 27, 18 + f * 1.4 + u * 9); g.lineWidth = 3.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a + s * 1.15) * w, y + Math.sin(a + s * 1.15) * w + 3); g.stroke(); } } } }, g => { blades(g, R, 80, { hue: 66, s: 34, l: 42, h: 130, lean: 100 }); flowers(g, R, ['#f2c51d', '#e8552d', '#f2c51d'], 12); }]); });
 
@@ -199,6 +206,7 @@ function lake(level, tex, flip, L) {
 }
 
 // ---------- one shooting station ----------
+export { farView };
 export function prepare(course) { TREES(); PLANTS(); DETAIL(); if (course) farView(course); }
 export function makeStation(st, course) {
   const g = new THREE.Group(), L = LOOK[course], R = rng(st.seed), C = c => new THREE.Color(c), scene = st.scene || 'slope', tex = farView(course), flip = R() < 0.5 ? -1 : 1, water = waterLevel(st);
