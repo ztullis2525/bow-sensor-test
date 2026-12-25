@@ -39,6 +39,8 @@ const LOOKUP = `uniform sampler2D all, wide, lane; uniform float mid, sharp; var
       float near = 1.0 - smoothstep(0.10, 0.32, length(cy) * 2400.0); if (near > 0.0) { vec2 q = c * vec2(6.0, 5.0), f = abs(fract(q * 0.5) * 2.0 - 1.0) * vec2(0.5, 0.22) + vec2(0.25, 0.72); float fine = dot(textureGrad(lane, f, cx * 3.0, cy * 1.1).rgb, vec3(0.33)), soft = dot(textureLod(lane, f, 5.0).rgb, vec3(0.33)); vc *= mix(1.0, clamp(fine / max(soft, 0.02), 0.6, 1.5), near * 0.32 * (1.0 - smoothstep(0.75, 0.88, dot(vc, vec3(0.33))))); }
       v = mix(v, vc, kc); }
     v = pow(v, vec3(2.2)) * ${(KEEP / (KEEP + 0.4)).toFixed(5)}; return 0.4 * v / (1.0 - v); }`;
+// the same in one step, for blades of grass, which overlap many times over
+const QUICK = `vec3 quick() { vec3 d = normalize(vRay); vec3 v = textureLod(wide, vec2(degrees(atan(d.x, -d.z)) / 100.0 + 0.5, (24.0 - degrees(asin(d.y))) / 50.0), 0.0).rgb; v = pow(v, vec3(2.2)) * ${(KEEP / (KEEP + 0.4)).toFixed(5)}; return 0.4 * v / (1.0 - v); }`;
 const RAY = `vRay = (modelMatrix * vec4(position, 1.0)).xyz - vec3(0.0, ${EYE}, 0.0);`, END = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 
 // under trees the camera opened up for the shade, and the sky between the leaves measures brighter than what really reaches the target
@@ -78,14 +80,14 @@ export function makePhotoStation(st) {
 
   // grass over its feet, in the colours the photograph has right there
   if (spot.tufts) {
-    const n = 40 + Math.round(long * 60), more = 520, pos = [], uv = [], idx = [], low = tall < 0.6, face = new THREE.Vector3(run, 0, 0).normalize();
+    const n = 40 + Math.round(long * 60), more = Math.round(520 * Math.min(1, run / 32)), pos = [], uv = [], idx = [], low = tall < 0.6, face = new THREE.Vector3(run, 0, 0).normalize();
     const list = Array.from({ length: n }, (_, i) => { const u = (R() - 0.5) * long * 1.3, v = (R() ** 1.4 - 0.28) * (0.35 + size * 0.22) * (1 + R() ** 3 * 2.5); return { thin: Math.min(1, 1.25 - Math.max(0, v) * 0.5), x: u * cs + v * 0.2, z: -run - u * sn + v, h: (low ? 0.1 : 0.27) * (0.7 + R() * 0.8), cell: [0, 4, 2, 3, 4, 4, 5, 7][i % 8] }; });
     // and scattered round about, thinning out, so there is something real and moving near the target
     for (let i = 0; i < more; i++) { const a = R() * 6.283, q = size * 0.6 + R() ** 0.7 * 9, x = Math.cos(a) * q, z = -run + Math.sin(a) * q * 1.3; const front = Math.abs(x) < size * 0.9 && z > -run; list.push({ x, z, h: (front ? (low ? 0.05 : 0.13) : low ? 0.16 : 0.3) * (0.6 + R() * 0.9), cell: Math.floor(R() * 8), thin: 1 - q / 11 }); }
     list.sort((a, b) => a.z - b.z);
     for (const t of list) { const y = hgt(t.x, t.z) - t.h * 0.05, o = pos.length / 3, f = R() < 0.5, cu = t.cell % 4 / 4, cv = (t.cell >> 2) / 2; for (const [a, b] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) { pos.push(t.x + face.x * a * t.h, y + b * t.h, t.z); uv.push(cu + ((f ? -a : a) * 0.98 + 0.5) / 4, cv + (0.985 - b * 0.97) / 2); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
     const q = new THREE.BufferGeometry(); q.setAttribute('sway', new THREE.Float32BufferAttribute(list.flatMap(t => [0, 0, 1, 1].flatMap(b => [b * t.h * 0.16, t.x * 0.7 + t.z * 0.4, t.thin ?? 1])), 3)); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); q.setIndex(idx);
-    const blades = new THREE.Mesh(q, inPhoto(new THREE.ShadowMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }), { tufts: { value: tuftMap }, time }, { vary: 'varying vec2 vTuft; varying float vThin;', head: 'attribute vec3 sway; uniform float time;', move: 'transformed.x += sway.x * (sin(time * 1.7 + sway.y) + 0.6 * sin(time * 3.9 + sway.y * 2.3));', set: 'vTuft = uv; vThin = sway.z;', use: 'uniform sampler2D tufts;', main: 'vec4 t = texture2D(tufts, vTuft); if (t.a < 0.02) discard; gl_FragColor = vec4(photo() * mix(light, vec3(1.0), 0.35) * (0.2 + 1.7 * t.r), min(1.0, t.a * 2.2) * vThin);' }));
+    const blades = new THREE.Mesh(q, inPhoto(new THREE.ShadowMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }), { tufts: { value: tuftMap }, time }, { vary: 'varying vec2 vTuft; varying float vThin;', head: 'attribute vec3 sway; uniform float time;', move: 'transformed.x += sway.x * (sin(time * 1.7 + sway.y) + 0.6 * sin(time * 3.9 + sway.y * 2.3));', set: 'vTuft = uv; vThin = sway.z;', use: `uniform sampler2D tufts; ${QUICK}`, main: 'vec4 t = texture2D(tufts, vTuft); if (t.a * vThin < 0.02) discard; gl_FragColor = vec4(quick() * mix(light, vec3(1.0), 0.35) * (0.2 + 1.7 * t.r), min(1.0, t.a * 2.2) * vThin);' }));
     blades.receiveShadow = true; blades.renderOrder = 11; blades.frustumCulled = false; g.add(blades);
   }
 
