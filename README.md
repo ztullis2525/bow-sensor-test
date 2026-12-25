@@ -12,6 +12,7 @@ Archery with a phone mounted on a training bow. The phone's motion sensors do th
   - Each place has its own trees, plants, ground and skyline: Rockies, Texas Hill Country, African savanna, Sahara, Arctic tundra, Alps, swamp, jungle and more. World Tour visits ten of them.
   - Scenery pictures are made by `tools/bake-scenery.cjs`; run it again after changing how a place looks.
   - Photographed places ("Texas (real)") live in `range/photo/` and `range/spots.js`, both made by `tools/bake-photos.py` from 16K photographs (polyhaven.com). `range/photo.js` stands the target in them.
+  - The bow sight is rendered by `tools/bake-sight.py` (Blender) into `range/sight/`; `range/sight.js` colors the parts and puts them together.
   - Targets are 3D foam animals at the true size of a mature animal, with an insert and scoring rings. What an arrow hits is decided by the foam's real shape. Small animals are only set at short range.
   - Binoculars: zoom in on the scoring rings before the shot. Arrows cannot fire while they are up.
   - My sight: pin layout, pin size, pin colors, housing, peep and lens, drawn to true scale

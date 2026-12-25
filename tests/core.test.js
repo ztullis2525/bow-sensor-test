@@ -164,6 +164,9 @@ test('target pictures can be read when the web host passes them on from another 
   assert.match(s, /Promise\.race\(\[first, wait\(6000\)\]\)/);
 });
 
+test('sight: every rendered part is there', () => {
+  for (const n of ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm']) assert.ok(readFileSync(new URL(`../range/sight/${n}.webp`, import.meta.url)).length > 5000, n);
+});
 test('photographed places: pictures there, light measured, ground rising into view, shots within the lane', () => {
   for (const c of Object.values(K.COURSES)) for (const k of c.spots ?? []) { const p = REAL[k]; for (const x of ['', '_b', '_c']) assert.equal(readFileSync(new URL(`../range/photo/${k}${x}.webp`, import.meta.url)).toString('latin1', 8, 12), 'WEBP');
     assert.ok(p.sun[1] >= 0 && p.up[1] > 0.1 && Math.abs(Math.hypot(...p.at) - 1) < 0.01); p.lane.forEach((q, i) => i && assert.ok(q[0] > p.lane[i - 1][0] && q[1] > p.lane[i - 1][1], k));
