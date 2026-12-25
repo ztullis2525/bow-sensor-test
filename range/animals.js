@@ -26,7 +26,9 @@ function quad(o) {
     S([rx - rr * 0.85, ry + rr * 0.3, 0], [rx - rr * 0.95 - tail * 0.4, ry + rr * 0.3 - tail, 0], leg * 0.9, leg * 0.7, o.tailC ?? body, { k: 0.02 }),
     ...both([n1[0] - hr * 0.3, n1[1] + hr * 0.6, hr * 0.6], [n1[0] - hr * 0.8, n1[1] + hr * (o.ear ?? 1.7), hr * 1.3], hr * 0.3, hr * 0.16, dark, { k: 0.015 }),
   ];
-  return { shapes: s, n1, nose, hr, vital: { x: cx * 0.86, y: cy - rc * 0.12, r12: Math.max(0.02, rc * 0.13), r10: rc * 0.37, r8: rc * 0.66 } };
+  const t = 0.42, ex = n1[0] + (nose[0] - n1[0]) * t, ey = n1[1] + (nose[1] - n1[1]) * t + hr * 0.3, er = Math.max(0.011, hr * 0.13), hz = hr * 0.7;
+  s.push(S([nose[0] - hr * 0.1, nose[1] + hr * 0.12, 0], [nose[0] + hr * 0.12, nose[1] + hr * 0.02, 0], hr * 0.42, hr * 0.34, '#1a1513', { k: 0.012 }));
+  return { shapes: s, eyes: [[ex, ey, hz, er], [ex, ey, -hz, er]], n1, nose, hr, vital: { x: cx * 0.86, y: cy - rc * 0.12, r12: Math.max(0.02, rc * 0.13), r10: rc * 0.37, r8: rc * 0.66 } };
 }
 const horn = (pts, r0, r1, c) => [1, -1].flatMap(m => pts.slice(1).map((p, i) => {
   const t = i / (pts.length - 1), t2 = (i + 1) / (pts.length - 1), q = pts[i];
@@ -42,10 +44,10 @@ function antlers(a, scale, tines, c) {
 }
 
 const DEF = {
-  whitetail() { const q = quad({ H: 1.0, L: 1.1, rc: 0.21, rr: 0.18, neck: 0.36, na: 1.0, head: 0.2, hr: 0.075, leg: 0.03, body: '#a0703f', belly: '#b98a58', dark: '#7d5530', tailC: '#e9dfcc' }); q.shapes.push(...antlers(q, 0.6, 3, '#d9c49a')); return q; },
-  elk() { const q = quad({ H: 1.5, L: 1.7, rc: 0.34, rr: 0.29, neck: 0.55, na: 0.85, head: 0.32, hr: 0.11, leg: 0.045, body: '#b08a56', neckC: '#5b3d25', face: '#5b3d25', dark: '#4c3421', tailC: '#e2d2ac' }); q.shapes.push(...antlers(q, 1.45, 4, '#cdb58a')); return q; },
-  bear() { return quad({ H: 0.95, L: 1.25, rc: 0.31, rr: 0.31, neck: 0.22, na: 0.25, head: 0.2, hr: 0.14, leg: 0.065, body: '#26211f', face: '#5a4433', dark: '#1d1918', w: 0.8, tail: 0.04, ear: 1.15 }); },
-  boar() { const q = quad({ H: 0.8, L: 1.1, rc: 0.27, rr: 0.22, neck: 0.16, na: -0.1, head: 0.3, hr: 0.14, leg: 0.035, body: '#3d342e', dark: '#292320', w: 0.68, rump: 0.92, ear: 1.4 }); q.shapes.push(...horn([[q.nose[0] - 0.05, q.nose[1], 0.05], [q.nose[0], q.nose[1] + 0.07, 0.08]], 0.012, 0.005, '#efe6cf')); return q; },
+  whitetail() { const q = quad({ H: 1.0, L: 1.1, rc: 0.21, rr: 0.18, neck: 0.36, na: 1.0, head: 0.2, hr: 0.075, leg: 0.03, body: '#947351', belly: '#b39a78', dark: '#6f573d', tailC: '#e9dfcc' }); q.shapes.push(...antlers(q, 0.98, 4, '#d9c49a')); return q; },
+  elk() { const q = quad({ H: 1.5, L: 1.7, rc: 0.34, rr: 0.29, neck: 0.55, na: 0.85, head: 0.32, hr: 0.11, leg: 0.045, body: '#ab8f66', neckC: '#5b3d25', face: '#5b3d25', dark: '#4c3421', tailC: '#e2d2ac' }); q.shapes.push(...antlers(q, 1.45, 4, '#cdb58a')); return q; },
+  bear() { return quad({ H: 0.95, L: 1.25, rc: 0.31, rr: 0.31, neck: 0.22, na: 0.25, head: 0.2, hr: 0.14, leg: 0.065, body: '#3d3530', face: '#7a5f47', dark: '#2f2925', w: 0.8, tail: 0.04, ear: 1.15 }); },
+  boar() { const q = quad({ H: 0.8, L: 1.1, rc: 0.27, rr: 0.22, neck: 0.16, na: -0.1, head: 0.3, hr: 0.14, leg: 0.035, body: '#5d5047', dark: '#40372f', w: 0.68, rump: 0.92, ear: 1.4 }); q.shapes.push(...horn([[q.nose[0] - 0.05, q.nose[1], 0.05], [q.nose[0], q.nose[1] + 0.07, 0.08]], 0.012, 0.005, '#efe6cf')); return q; },
   bighorn() { const q = quad({ H: 0.98, L: 1.15, rc: 0.24, rr: 0.21, neck: 0.3, na: 0.85, head: 0.2, hr: 0.085, leg: 0.034, body: '#8b6b4b', belly: '#a98a68', dark: '#5f4731', tailC: '#efe8da' }); const [x, y] = [q.n1[0], q.n1[1] + 0.06]; q.shapes.push(...horn([[x, y, 0.05], [x - 0.1, y + 0.09, 0.1], [x - 0.22, y + 0.03, 0.16], [x - 0.24, y - 0.1, 0.19], [x - 0.13, y - 0.18, 0.2], [x - 0.02, y - 0.13, 0.21]], 0.045, 0.015, '#c2a878')); return q; },
   bison() { const q = quad({ H: 1.65, L: 2.0, rc: 0.47, rr: 0.33, neck: 0.3, na: -0.25, head: 0.34, hr: 0.2, leg: 0.055, ha: -1.1, body: '#6e4a2c', neckC: '#38261a', face: '#2c1e15', dark: '#38261a', w: 0.62, rump: 0.84, ear: 0.9 }); q.shapes.push(S([0.5, 1.4, 0], [0.1, 1.35, 0], 0.32, 0.26, '#4a3120', { w: 0.6, k: 0.12 }), ...horn([[q.n1[0], q.n1[1] + 0.12, 0.17], [q.n1[0], q.n1[1] + 0.17, 0.3], [q.n1[0], q.n1[1] + 0.32, 0.32]], 0.035, 0.012, '#d8ccb0')); return q; },
   coyote() { return quad({ H: 0.62, L: 0.8, rc: 0.135, rr: 0.11, neck: 0.18, na: 0.7, head: 0.17, hr: 0.06, leg: 0.021, body: '#a18a6a', belly: '#c4b294', dark: '#7d6748', tail: 0.32, ear: 2.2 }); },
@@ -66,7 +68,7 @@ const DEF = {
     return { shapes: s, vital: { x: 0.02, y: 1.5, r12: 0.034, r10: 0.095, r8: 0.17 } };
   },
 };
-export const NAMES = { whitetail: 'Whitetail buck', elk: 'Bull elk', bear: 'Black bear', boar: 'Wild boar', bighorn: 'Bighorn ram', bison: 'Bison', coyote: 'Coyote', turkey: 'Turkey', bigfoot: 'Bigfoot' };
+export const NAMES = { whitetail: 'Whitetail buck', elk: 'Woodland elk', bigelk: 'Life-size bull elk', bear: 'Black bear', boar: 'Wild boar', bighorn: 'Bighorn ram', bison: 'Bison', coyote: 'Coyote', turkey: 'Turkey', bigfoot: 'Bigfoot' };
 
 function one(s, x, y, z) {
   const w = s.w, az = s.a[2] / w, bx = s.b[0] - s.a[0], by = s.b[1] - s.a[1], bz = s.b[2] / w - az;
@@ -92,7 +94,12 @@ function meshOf(shapes, cell) {
   }
   const n = lo.map((l, i) => Math.ceil((hi[i] - l) / cell) + 2), [nx, ny, nz] = n, id = (i, j, k) => i + nx * (j + ny * k);
   const f = new Float32Array(nx * ny * nz), vi = new Int32Array(f.length).fill(-1), pos = [], nor = [], col = [], idx = [];
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) f[id(i, j, k)] = field(shapes, lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
+  // work in blocks and skip the ones that are nowhere near the surface
+  const B = 5, at = (i, j, k) => field(shapes, lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell), far = B * cell * 0.87 * 1.3 + 0.012;
+  for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
+    const m = at(i + (B - 1) / 2, j + (B - 1) / 2, k + (B - 1) / 2), skip = Math.abs(m) > far;
+    for (let c = k; c < Math.min(nz, k + B); c++) for (let b = j; b < Math.min(ny, j + B); b++) for (let a = i; a < Math.min(nx, i + B); a++) f[id(a, b, c)] = skip ? m : at(a, b, c);
+  }
   const c = new THREE.Color(), e = 0.004;
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let cnt = 0, sx = 0, sy = 0, sz = 0;
@@ -121,12 +128,47 @@ function meshOf(shapes, cell) {
   return g;
 }
 
+// Foam 3D targets are smaller than live animals. Whitetail, boar and woodland elk follow published
+// Rinehart sizes (43.5 in long, 33.5 in shoulder; 45 in long, 24 in high; 45 in long). The others are
+// scaled to match. The big elk is life size, for the long shots.
+const SIZE = { whitetail: 0.76, elk: 0.49, bigelk: 1, bear: 0.68, boar: 0.72, bighorn: 0.76, bison: 0.6, coyote: 0.85, turkey: 0.85, bigfoot: 0.9 };
+DEF.bigelk = DEF.elk;
+function resize(d, k) {
+  for (const s of d.shapes) { s.a = s.a.map(v => v * k); s.b = s.b.map(v => v * k); s.ra *= k; s.rb *= k; s.k *= k; }
+  for (const f in d.vital) d.vital[f] *= k; d.vital.r12 = Math.max(0.02, d.vital.r12);
+  d.eyes = d.eyes?.map(e => e.map(v => v * k)); return d;
+}
+// carved foam: fine strokes along the body, lighter and darker, with a matching bump
+let grain;
+function foam() {
+  if (!grain) {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 2600; i++) { const x = Math.random() * 256, y = Math.random() * 256, l = 6 + Math.random() * 16, v = Math.random() < 0.5 ? 40 : 215; g.strokeStyle = `rgba(${v},${v},${v},.16)`; g.lineWidth = 1 + Math.random() * 1.5; for (const [X, Y] of [[0, 0], [256, 0], [0, 256]]) { g.beginPath(); g.moveTo(x - X, y - Y); g.quadraticCurveTo(x - X + l * 0.5, y - Y + 1, x - X + l, y - Y + 4); g.stroke(); } }
+    grain = new THREE.CanvasTexture(c); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.anisotropy = 4;
+  }
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 12, specular: '#1c1a17' });
+  m.onBeforeCompile = s => {
+    s.uniforms.grain = { value: grain };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoam; varying vec3 vFn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoam = position; vFn = abs(normal);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vFoam; varying vec3 vFn; uniform sampler2D grain;
+      float foamH(){ vec3 w = vFn / (vFn.x + vFn.y + vFn.z); return texture2D(grain, vFoam.xy * 3.4).r * w.z + texture2D(grain, vFoam.xz * 3.4).r * w.y + texture2D(grain, vFoam.zy * 3.4).r * w.x; }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat fh = foamH(); diffuseColor.rgb *= 0.55 + fh * 0.9;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); float hx = dFdx(fh), hy = dFdy(fh); vec3 r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+        normal = normalize(abs(det) * normal - 0.006 * sign(det) * (hx * r1 + hy * r2)); }`);
+  };
+  return m;
+}
+
 const cache = {};
 export function getAnimal(id) {
   if (cache[id]) return cache[id];
-  const d = DEF[id](), fat = d.shapes.filter(s => !s.thin), thin = d.shapes.filter(s => s.thin);
-  const group = new THREE.Group(), geo = meshOf(fat, id === 'turkey' || id === 'coyote' ? 0.014 : id === 'bison' || id === 'elk' ? 0.028 : 0.021);
-  group.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const d = resize(DEF[id](), SIZE[id]), fat = d.shapes.filter(s => !s.thin), thin = d.shapes.filter(s => s.thin);
+  const group = new THREE.Group(), geo = meshOf(fat, id === 'bigelk' ? 0.02 : id === 'turkey' || id === 'coyote' ? 0.009 : 0.0125);
+  group.add(new THREE.Mesh(geo, foam()));
+  const eye = new THREE.MeshPhongMaterial({ color: '#0b0806', shininess: 90, specular: '#999' });
+  for (const [x, y, z, r] of d.eyes || []) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), eye); m.position.set(x, y, z); group.add(m); }
   const Y = new THREE.Vector3(0, 1, 0), hm = thin[0] && new THREE.MeshLambertMaterial({ color: thin[0].c });
   for (const s of thin) {
     const a = new THREE.Vector3(...s.a), b = new THREE.Vector3(...s.b), v = b.clone().sub(a);
@@ -145,7 +187,7 @@ export function getAnimal(id) {
     }
     group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), lm));
   }
-  geo.computeBoundingBox();
+  group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); geo.computeBoundingBox();
   return cache[id] = { id, name: NAMES[id], group, geo, thin, sdf, vital: d.vital, box: geo.boundingBox };
 }
 

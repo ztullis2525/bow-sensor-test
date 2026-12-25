@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
+import { getAnimal } from './animals.js';
 import { makeHall, makeStation, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
 const $ = id => document.getElementById(id), V3 = (a = [0, 0, 0]) => new THREE.Vector3(...a), arr = v => [v.x, v.y, v.z];
@@ -9,21 +10,23 @@ const FPS = 0.3048;
 // ---------- saved settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
-const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', cal: null });
+const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
 cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: [...(cfg.bow?.colors || SIGHT_DEFAULT.colors)] };
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
 document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.05, 3000);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.3, 3000);
 scene.add(camera);
-let world = null;
+let world = null, level = 0;
 function setWorld(w) {
   if (world) { scene.remove(world.group); dispose(world.group); }
-  world = w; scene.add(w.group); scene.background = new THREE.Color(w.bg); scene.fog = w.fog ? new THREE.Fog(w.bg, ...w.fog) : null;
+  world = w; scene.add(w.group); renderer.shadowMap.needsUpdate = true; if (level >= 3) w.thin?.(); scene.background = new THREE.Color(w.bg); scene.fog = w.fog ? new THREE.Fog(w.bg, ...w.fog) : null;
   arrows.forEach(a => scene.remove(a)); arrows.length = 0;
 }
 
@@ -42,7 +45,7 @@ const sound = {
 class Panel {
   constructor(w, h, metres) {
     this.w = w; this.h = h; this.buttons = []; this.hover = null; this.tex = canvasTex(w, h, () => {});
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(metres, metres * h / w), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, fog: false, depthTest: false }));
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(metres, metres * h / w), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, fog: false, depthTest: false, toneMapped: false }));
     this.mesh.renderOrder = 20; camera.add(this.mesh);   // fixed to the screen, so it can be tapped while the bow moves
   }
   draw(fn) { this.fn = fn; this.redraw(); }
@@ -77,20 +80,19 @@ const menu = new Panel(1100, 860, 1.25), hud = new Panel(640, 640, 0.72);
 
 // ---------- sight, seen through the peep ----------
 // lens group units: 1 = the inside radius of the sight housing
-const LENS_D = 0.75, target = () => { const r = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4 }); r.texture.colorSpace = THREE.SRGBColorSpace; return r; };
-const rtPeep = target(), rtLens = target(), lensCam = new THREE.PerspectiveCamera(2, 1, 0.3, 3000);
+const LENS_D = 0.75, rtLens = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, type: THREE.HalfFloatType }), lensCam = new THREE.PerspectiveCamera(2, 1, 0.3, 3000);
 const lens = new THREE.Group(), pointer = new THREE.Group(), ART = 1536, art = canvasTex(ART, ART, () => {}); art.generateMipmaps = true;
-let info; const speed = () => cfg.speed * FPS;
-const flat = (geo, o, order) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ fog: false, depthTest: false, transparent: true, ...o })); m.renderOrder = order; lens.add(m); return m; };
-const through = flat(new THREE.CircleGeometry(1, 96), { map: rtPeep.texture }, 10), glass = flat(new THREE.CircleGeometry(1, 96), { map: rtLens.texture }, 11), face2d = flat(new THREE.PlaneGeometry(2, 2), { map: art }, 12);
+let info, viewScale = 0.5; const speed = () => cfg.speed * FPS;
+const flat = (geo, o, order) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ fog: false, depthTest: false, transparent: true, toneMapped: false, ...o })); m.renderOrder = order; lens.add(m); return m; };
+const glass = flat(new THREE.CircleGeometry(1, 96), { map: rtLens.texture, toneMapped: true }, 11), face2d = flat(new THREE.PlaneGeometry(2, 2), { map: art }, 12);
 const bubble = flat(new THREE.CircleGeometry(VIAL.h * 0.44, 24), { color: '#f8ffd6', opacity: 0.92 }, 13); bubble.scale.x = 1.3;
-const tri = new THREE.Mesh(new THREE.CircleGeometry(0.1, 3), new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false, depthTest: false })); tri.renderOrder = 14; pointer.add(tri); lens.add(pointer);
+const tri = new THREE.Mesh(new THREE.CircleGeometry(0.1, 3), new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false, depthTest: false, toneMapped: false })); tri.renderOrder = 14; pointer.add(tri); lens.add(pointer);
 lens.position.z = -LENS_D; camera.add(lens);
 function buildSight() {
-  info = sightInfo(cfg.bow, speed()); const edge = info.peepRatio * 1.34;           // art covers out to the edge of the peep ring
+  info = sightInfo(cfg.bow, speed(), viewScale); const edge = info.peepRatio * PEEP_EDGE;           // art covers out to the edge of the peep ring
   art.ctx.clearRect(0, 0, ART, ART);
   art.ctx.save(); art.ctx.beginPath(); art.ctx.arc(ART / 2, ART / 2, ART / 2, 0, 7); art.ctx.clip(); drawSight(art.ctx, ART / 2, ART / 2, ART / 2 / edge, cfg.bow, info); art.ctx.restore(); art.needsUpdate = true;
-  face2d.scale.setScalar(edge); through.scale.setScalar(info.peepRatio * 1.06); glass.visible = info.lens > 1; tri.position.set(info.peepRatio * 1.13, 0, 0);
+  face2d.scale.setScalar(edge); glass.visible = info.lens > 1; tri.position.set(info.peepRatio * 1.1, 0, 0);
 }
 
 const arrows = [], ARROW = new THREE.Group(); {
@@ -125,7 +127,7 @@ function homeScreen(g, p) {
   row('Mountain 3D course', 'Foam animals, steep angles, 15 to 100 yards', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
   row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]} housing`, () => openMenu(pinScreen));
-  row('Settings', 'Arrow speed, release feel', () => openMenu(settingsScreen));
+  row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
 }
 function indoorScreen(g, p) {
   head(p, 'Indoor 3-spot', homeScreen);
@@ -172,18 +174,20 @@ function housingScreen(g, p) {
   opts(p, 'Housing', 510, 190, 557, Object.entries(HOUSINGS), 'housing');
   opts(p, 'Sight ring', 510, 312, 557, Object.keys(RINGS).map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring', 22);
   opts(p, 'Inside width', 510, 434, 557, [[1.75, '1.75 in'], [2, '2 in']], 'dia');
-  opts(p, 'Peep size', 510, 556, 557, [[0.1875, '3/16 in'], [0.25, '1/4 in']], 'peep');
+  opts(p, 'Peep', 510, 556, 557, [['snug', 'Tight to housing'], ['open', 'Open']], 'fit', 26);
   opts(p, 'Lens', 50, 690, 490, [[1, 'None'], [2, '2x'], [4, '4x']], 'lens'); opts(p, 'Bow', 560, 690, 507, [['right', 'Right-handed'], ['left', 'Left-handed']], 'side', 26);
   if (info.lens < cfg.bow.lens) p.text(`These pins are too spread out for ${cfg.bow.lens}x, so ${info.lens > 1 ? info.lens + 'x' : 'no lens'} is used.`, 50, 812, 28, '#ffc48f');
 }
 function settingsScreen(g, p) {
   head(p, 'Settings', homeScreen);
-  let y = 170; const row = (l, opts, key) => { p.text(l, 50, y + 60, 34); const w = 660 / opts.length; opts.forEach(([v, t], i) => p.button(t, 390 + i * w, y, w - 14, 95, () => { cfg[key] = v; saveCfg(); buildSight(); p.redraw(); }, { on: cfg[key] === v })); y += 125; };
+  let y = 150; const row = (l, opts, key) => { p.text(l, 50, y + 58, 32); const w = 660 / opts.length; opts.forEach(([v, t], i) => p.button(t, 390 + i * w, y, w - 14, 90, () => { cfg[key] = v; saveCfg(); layout(); p.redraw(); }, { on: cfg[key] === v, size: 29 })); y += 108; };
+  row('View', [['wide', 'Wide'], ['life', 'Life size'], ['close', 'Close']], 'view');
+  row('Bow movement', [['real', 'Real'], ['steady', 'Steady'], ['extra', 'Extra steady']], 'steady');
   row('Arrow speed (fps)', [[220, '220'], [280, '280'], [320, '320']], 'speed');
   row('When the bow tilts', [['pin', 'Arrow hits the pin'], ['real', 'Arrow drifts']], 'cant');
-  p.text('Release jolt', 50, y + 60, 34); const set = d => { cfg.jolt = Math.max(5, Math.min(100, cfg.jolt + d)); saveCfg(); p.redraw(); };
+  p.text('Release jolt', 50, y + 58, 32); const set = d => { cfg.jolt = Math.max(5, Math.min(100, cfg.jolt + d)); saveCfg(); p.redraw(); };
   p.button('−', 390, y, 110, 95, () => set(-2)); p.text(String(Math.round(cfg.jolt)), 575, y + 62, 42, '#fff', true, 'center'); p.button('+', 650, y, 110, 95, () => set(2));
-  p.para('Lower it if releases are missed. Raise it if arrows fire by themselves. Bow setup picks this for you.', 50, y + 160, 1000, 32);
+  p.para('Lower the jolt if releases are missed. Raise it if arrows fire by themselves. Bow setup picks it for you.', 50, y + 145, 1000, 29);
 }
 function resultScreen(r) {
   return (g, p) => {
@@ -199,7 +203,8 @@ function begin(r) {
   S.round = r; r.start(); play();
 }
 function play() {
-  buildSight(); layout();
+  
+  buildSight();   // the dial depends on the current pins
   if (S.round instanceof Indoor) S.dial = dialForTop(info, 20, speed()); else S.round.setSight();
   S.mode = 'play'; S.setup = null; menu.mesh.visible = false; hud.mesh.visible = true; det.threshold = cfg.jolt; det.reset(); S.round.hud(); layout(); face();
   tip(S.sensors ? 'Aim with the bow, hold steady, release.' : 'Drag to aim. Hold still a moment, then let go to shoot.');
@@ -270,7 +275,7 @@ class Course {
   update(dt) { if (this.phase !== 'score') return; this.t -= dt; if (this.t > 0) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
   landed(h) {
     const a = h.animal, s = a ? K.scoreAnimal(world.animal.vital, a.x, a.y) : 0;
-    this.last = { ...a, score: s, hit: !!a }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; if (s >= 10) sound.good(); this.hud();
+    this.last = { ...a, score: s, hit: !!a }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();
   }
   hud() {
     hud.draw((g, p) => {
@@ -369,8 +374,9 @@ function onMotion(e) {
   if (!S.sensors) return;
   const acc = a?.x != null ? Math.hypot(a.x, a.y, a.z) : Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
   const n = rawAim(), d = V3(spin(n.d, yaw0)), u = V3(spin(n.u, yaw0));
+  const calm = cfg.steady === 'real' ? 0 : cfg.steady === 'extra' ? 2 : 1;
   if (!view) view = { d: d.clone(), u: u.clone() };
-  const k = 1 - Math.exp(-dt * (1 + d.angleTo(view.d) * 57.3 * 4) / 0.05);   // steady when still, quick when moving
+  const k = 1 - Math.exp(-dt * (1 + d.angleTo(view.d) * 57.3 * [4, 1.6, 0.8][calm]) / [0.05, 0.14, 0.26][calm]);   // steady when still, quick when moving
   view.d.lerp(d, k).normalize(); view.u.lerp(u, k).normalize(); S.dir.copy(view.d); S.up.copy(view.u);
   if (S.mode === 'setup') return setupSample(now, acc);
   if (S.mode !== 'play') return;
@@ -394,7 +400,7 @@ const cv = renderer.domElement, ndc = new THREE.Vector2(), raycaster = new THREE
 const hover = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); camera.updateMatrixWorld(true); raycaster.setFromCamera(ndc, camera); return (S.mode === 'menu' ? menu : hud).point(raycaster) != null; };
 cv.addEventListener('pointermove', e => {
   if (!touch.down) { if (e.pointerType === 'mouse') hover(e); return; }
-  const k = info.fov / info.lens / 57.3 / (Math.min(innerWidth, innerHeight) * peepPart / info.peepRatio), dx = (e.clientX - touch.x) * k, dy = (e.clientY - touch.y) * k; if (Math.abs(e.clientX - touch.x) + Math.abs(e.clientY - touch.y) > 3) touch.at = performance.now(); touch.x = e.clientX; touch.y = e.clientY;
+  const k = info.fov / info.scale / 57.3 / (Math.min(innerWidth, innerHeight) * peepPart / info.peepRatio), dx = (e.clientX - touch.x) * k, dy = (e.clientY - touch.y) * k; if (Math.abs(e.clientX - touch.x) + Math.abs(e.clientY - touch.y) > 3) touch.at = performance.now(); touch.x = e.clientX; touch.y = e.clientY;
   const s = e.pointerType === 'mouse' ? 1 : -1; touch.yaw -= dx * s; touch.pitch = Math.max(-1.2, Math.min(1.2, touch.pitch - dy * s));
 });
 cv.addEventListener('pointerdown', e => {
@@ -406,16 +412,23 @@ cv.addEventListener('pointercancel', () => { touch.down = false; });
 addEventListener('wheel', e => { if (S.mode === 'play') S.round.turn?.(e.deltaY < 0 ? 1 : -1); }, { passive: true });
 addEventListener('keydown', e => { if (S.mode !== 'play') return; if (e.key === 'Escape') openMenu(homeScreen); if (e.key === 'ArrowUp') S.round.turn?.(1); if (e.key === 'ArrowDown') S.round.turn?.(-1); });
 function updateTouch(now) {
-  const w = touch.down ? 1 : 0.4, y = touch.yaw + w * (Math.sin(now * 1.7) * 0.0011 + Math.sin(now * 4.1) * 0.0004), p = touch.pitch + w * Math.sin(now * 2.3) * 0.001;   // a little natural sway
+  const w = (touch.down ? 1 : 0.4) * (cfg.steady === 'real' ? 1 : cfg.steady === 'extra' ? 0.3 : 0.6), y = touch.yaw + w * (Math.sin(now * 1.7) * 0.0011 + Math.sin(now * 4.1) * 0.0004), p = touch.pitch + w * Math.sin(now * 2.3) * 0.001;   // a little natural sway
   S.dir.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)); S.up.set(0, 1, 0);
 }
 
 // ---------- screen layout ----------
 let peepPart = 0.9;                                     // width of the peep opening as a part of the screen's short side
 function layout() {
-  const w = innerWidth, h = innerHeight, tall = h > w; camera.aspect = w / h; camera.fov = tall ? 62 : 42; camera.updateProjectionMatrix(); renderer.setSize(w, h);
-  const H = 2 * LENS_D * Math.tan(camera.fov / 114.6), W = H * camera.aspect, short = Math.min(W, H), long = Math.max(W, H), m = short * 0.025;
-  peepPart = Math.max(0.6, Math.min(0.9, long / short - 1.08)); lens.scale.setScalar(short * peepPart / 2 / info.peepRatio);
+  const w = innerWidth, h = innerHeight, tall = h > w; camera.aspect = w / h;
+  // Everything on screen shares one scale. Life size: a target looks as big on the phone as the real one
+  // would at that distance, with the phone about 30 inches from your eye on the bow.
+  peepPart = Math.max(0.6, Math.min(0.84, Math.max(w, h) / Math.min(w, h) - 1.08));
+  const cssInch = matchMedia('(pointer: coarse)').matches ? 152 : 96, ringPx = r => Math.min(w, h) * peepPart / r;
+  buildSight(); viewScale = Math.min(1.6, cfg.bow.dia * cssInch / ringPx(info.peepRatio) * { wide: 0.6, life: 1, close: 1.4 }[cfg.view]); buildSight();
+  if (S.mode === 'play' || S.mode === 'setup') { const t = Math.tan(info.half) / viewScale * info.peepRatio / peepPart; camera.fov = 2 * Math.atan(tall ? t / camera.aspect : t) * 57.2958; } else camera.fov = tall ? 62 : 42;
+  camera.updateProjectionMatrix(); renderer.setSize(w, h);
+  const H = 2 * LENS_D * Math.tan(camera.fov / 114.5916), W = H * camera.aspect, short = Math.min(W, H), long = Math.max(W, H), m = short * 0.025;
+  lens.scale.setScalar(short * peepPart / 2 / info.peepRatio);
   const place = (p, size, x, y) => { const s = size / p.mesh.geometry.parameters.width; p.mesh.scale.setScalar(s); p.mesh.position.set(x, y, -LENS_D); };
   const side = Math.min(short * 0.9, (long - short * peepPart) / 2 - m * (tall ? 4 : 2));
   tall ? place(hud, side, 0, -H / 2 + side / 2 + m * 3) : place(hud, side, W / 2 - side / 2 - m, 0);
@@ -424,22 +437,21 @@ function layout() {
 addEventListener('resize', layout);
 
 // ---------- frame ----------
-// Slow drawing also slows the sensor readings, and a release could be missed. Give up some sharpness instead.
-let frames = 0, slow = 0, level = 0;
+// Smoothness comes first: if frames run slow, give up a little sharpness, then some grass.
+let lastT = 0, frames = 0, spent = 0, counted = 0;
 function easeOff(dt) {
-  slow = dt > 0.03 ? slow + 1 : Math.max(0, slow - 1); if (slow < 45 || level >= 2) return;
-  slow = 0; level++; const r = level === 1 ? 640 : 400; rtPeep.setSize(r, r); rtLens.setSize(r, r); renderer.setPixelRatio(level === 1 ? Math.min(devicePixelRatio, 1.4) : 1); layout();
+  if (dt > 0.1 || S.mode !== 'play') return; spent += dt; if (++counted < 50) return;
+  const avg = spent / counted; spent = counted = 0; if (avg < 0.0195 || level >= 4) return;
+  level++; renderer.setPixelRatio(Math.min(devicePixelRatio, [2.5, 2, 1.6, 1.6, 1.2][level])); if (level >= 3) world.thin?.(); if (level === 2) rtLens.setSize(640, 640); layout();
 }
-let lastT = 0;
 function drawScope() {
   lens.visible = S.mode === 'play' || S.mode === 'setup' && S.setup.step === 'learn'; if (!lens.visible) return;
   const right = V3().crossVectors(S.dir, S.up), cant = Math.asin(Math.max(-1, Math.min(1, right.y))), run = VIAL.w / 2 - VIAL.h * 0.6; bubble.position.set(Math.max(-run, Math.min(run, cant * 2.2)), VIAL.y, 0);
   // yellow arrow on the rim points to the target when it is outside the scope
-  const t = toTarget(), up = V3().crossVectors(right, S.dir); pointer.visible = t.angleTo(S.dir) * 57.3 > info.fov * info.peepRatio * 0.46; pointer.rotation.z = Math.atan2(t.dot(up), t.dot(right));
-  lensCam.position.copy(camera.position); lensCam.quaternion.copy(camera.quaternion);
-  const hv = hud.mesh.visible, wide = r => 2 * Math.atan(Math.tan(info.half) * r) * 57.2958; lens.visible = hud.mesh.visible = false;
-  for (const [rt, fov] of info.lens > 1 ? [[rtPeep, wide(info.peepRatio * 1.06)], [rtLens, wide(1 / info.lens)]] : [[rtPeep, wide(info.peepRatio * 1.06)]]) { lensCam.fov = fov; lensCam.updateProjectionMatrix(); lensCam.updateMatrixWorld(); renderer.setRenderTarget(rt); renderer.render(scene, lensCam); }
-  renderer.setRenderTarget(null); lens.visible = true; hud.mesh.visible = hv;
+  const t = toTarget(), up = V3().crossVectors(right, S.dir); pointer.visible = t.angleTo(S.dir) > info.half / viewScale * 0.95; pointer.rotation.z = Math.atan2(t.dot(up), t.dot(right));
+  if (info.lens === 1) return;   // no lens: the housing is an open ring, nothing extra to draw
+  lensCam.position.copy(camera.position); lensCam.quaternion.copy(camera.quaternion); lensCam.fov = 2 * Math.atan(Math.tan(info.half) / info.scale) * 57.2958; lensCam.updateProjectionMatrix(); lensCam.updateMatrixWorld();
+  const hv = hud.mesh.visible; lens.visible = hud.mesh.visible = false; renderer.setRenderTarget(rtLens); renderer.render(scene, lensCam); renderer.setRenderTarget(null); lens.visible = true; hud.mesh.visible = hv;
 }
 renderer.setAnimationLoop(ms => {
   const now = ms / 1000, dt = Math.min(0.1, Math.max(0, now - lastT)); lastT = now;
@@ -447,6 +459,7 @@ renderer.setAnimationLoop(ms => {
   if (S.mode === 'play') { if (!S.sensors) updateTouch(now); fly(dt); if (S.mode === 'play') S.round.update(dt); }
   if (S.mode === 'play' || S.mode === 'setup') { camera.position.copy(S.eye); camera.up.copy(S.up); camera.lookAt(V3().copy(S.eye).add(S.dir)); }
   if (window.__fdSkip && frames++ % window.__fdSkip) return;   // used by the simulated-phone test
+  if (world.wind) world.wind.value = now;
   drawScope(); renderer.render(scene, camera); easeOff(dt);
 });
 
@@ -462,4 +475,4 @@ async function enter() {
 }
 $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; const err = await startSensors(); $('msg').textContent = err; if (!err) { S.sensors = true; enter(); } };
 $('flat').onclick = () => { S.sensors = false; enter(); };
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

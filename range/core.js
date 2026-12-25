@@ -191,7 +191,7 @@ export const COURSES = {
   mid: { name: 'Ridge', min: 30, max: 70, slope: 16 },
   long: { name: 'Summit', min: 40, max: 100, slope: 22 },
 };
-const BIG = ['elk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail'];
+const BIG = ['bigelk', 'bison', 'bear', 'bighorn', 'bigfoot', 'whitetail'];
 const ALL = ['whitetail', 'elk', 'bear', 'boar', 'bighorn', 'bison', 'coyote', 'turkey', 'bigfoot'];
 
 export function makeCourse(id, count, seed) {

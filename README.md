@@ -7,6 +7,8 @@ Archery with a phone mounted on a training bow. The phone's motion sensors do th
   - Indoor 3-spot: 20 yards, ends of 3 arrows, 2 minutes per end, 300 or 900 round. X counts as 10. Two arrows in one spot: the higher one is lost.
   - Mountain 3D course: 5, 10 or 25 foam animals at 15 to 40, 30 to 70 or 40 to 100 yards. Scores 12, 10, 8, 5.
   - My sight: pin layout, pin size, pin colors, housing, peep and lens, drawn to true scale
+  - View: Life size shows targets as big as real ones look at that distance (phone about 30 inches from the eye). Wide, the default, is 60% of that.
+  - Whitetail, boar and woodland elk use published Rinehart sizes. The other animals are estimates.
 
 The page must be opened over https for the phone to share its sensors. Only release a training bow that is made for it. Never dry fire a real bow.
 

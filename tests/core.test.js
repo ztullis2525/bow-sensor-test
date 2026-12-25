@@ -93,10 +93,10 @@ test('course: distances in range and a clear shot to every target', () => {
 });
 
 test('every pin hits dead on at its own distance, in every layout', () => {
-  for (const pins in T.PINS) for (const speed of [67, 85, 97.5]) for (const lens of [1, 2, 4]) {
-    const c = { ...T.SIGHT_DEFAULT, pins, lens }, s = T.sightInfo(c, speed);
+  for (const pins in T.PINS) for (const speed of [67, 85, 97.5]) for (const lens of [1, 2, 4]) for (const view of [0.5, 1]) {
+    const c = { ...T.SIGHT_DEFAULT, pins, lens }, s = T.sightInfo(c, speed, view);
     s.yards.forEach((y, i) => { // tilt the bow so pin i covers a target level with the eye
-      const up = -Math.atan(s.offsets[i] / s.lens * Math.tan(s.half)), a = T.launchFrom(s, s.last, speed, [0, 0, 0], [0, Math.sin(up), -Math.cos(up)], [0, 1, 0], y, false); let q;
+      const up = -Math.atan(s.offsets[i] / s.scale * Math.tan(s.half)), a = T.launchFrom(s, s.last, speed, [0, 0, 0], [0, Math.sin(up), -Math.cos(up)], [0, 1, 0], y, false); let q;
       while (-a.p[2] < y * K.YD) { q = a.p; K.stepArrow(a, K.STEP); }
       const f = (y * K.YD + q[2]) / (q[2] - a.p[2]), h = q[1] + (a.p[1] - q[1]) * f; assert.ok(Math.abs(h) < 0.0035, `${pins} ${y} yd: ${h}`); assert.ok(Math.abs(s.offsets[i]) < 0.75);
     });
