@@ -41,7 +41,18 @@ small{color:#a5a693;font-size:14px}
 <div id="bino" hidden><button id="lower">Put down</button><button id="zoom"></button></div>
 <div id="bar"><span id="tip"></span></div>
 </div>
+<!-- all at once: one by one, the waits of a slow host add up -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="animals.js">
+<link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="herd.js">
+<link rel="modulepreload" href="mountain.js">
+<link rel="modulepreload" href="photo.js">
+<link rel="modulepreload" href="sight.js">
+<link rel="modulepreload" href="spots.js">
+<link rel="modulepreload" href="worlds.js">
+<link rel="modulepreload" href="vendor/three.min.js">
 <script type="module" src="app.js"></script>
-<script>setTimeout(()=>{const b=document.getElementById('flat');if(b.disabled)document.getElementById('msg').textContent='Still loading. If this stays, check your connection and reload the page.'},20000)</script>
+<script>setTimeout(()=>{const b=document.getElementById('flat');if(b.disabled)document.getElementById('msg').textContent='Still loading. The first time can take up to a minute.'},20000)</script>
 </body>
 </html>
