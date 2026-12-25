@@ -134,11 +134,14 @@ export function makeHall(stage = false) {
 export function drawAnimal(g, an, x, y, w, h) {
   const B = an.box, top = Math.max(B.max.y, ...an.thin.map(t => t.b[1])), s = Math.min(w / (B.max.x - B.min.x), h / (top - B.min.y)) * 0.92;
   const ox = x + w / 2 - (B.max.x + B.min.x) / 2 * s, oy = y + h - 6, P = (a, b) => [ox + a * s, oy - b * s];
-  const p = an.geo.attributes.position, ix = an.geo.index;
+  if (an.im) { const [a, b] = P(B.min.x, B.max.y); g.drawImage(an.im, a, b, (B.max.x - B.min.x) * s, (B.max.y - B.min.y) * s); }
+  else {
+    const p = an.geo.attributes.position, ix = an.geo.index;
   g.fillStyle = g.strokeStyle = '#8c7a5c'; g.lineWidth = 1.5;
   for (let i = 0; i < ix.count; i += 3) { g.beginPath(); [0, 1, 2].forEach(k => { const v = ix.getX(i + k); g[k ? 'lineTo' : 'moveTo'](...P(p.getX(v), p.getY(v))); }); g.fill(); g.stroke(); }
   for (const t of an.thin) { g.beginPath(); g.moveTo(...P(t.a[0], t.a[1])); g.lineTo(...P(t.b[0], t.b[1])); g.lineWidth = Math.max(2, t.ra * 2 * s); g.stroke(); }
+  }
   g.lineWidth = 1.5;
-  for (const [r, c] of [[an.vital.r8, '#c7b48d'], [an.vital.r10, '#f0c93a'], [an.vital.r12, '#e4572e']]) { g.beginPath(); g.arc(...P(an.vital.x, an.vital.y), r * s, 0, 7); g.fillStyle = c; g.fill(); g.strokeStyle = '#2a241b'; g.stroke(); }
+  for (const [r, c] of [[an.vital.r8, '#c7b48d'], [an.vital.r10, '#f0c93a'], [an.vital.r12, '#e4572e']]) { g.beginPath(); g.arc(...P(an.vital.x, an.vital.y), r * s, 0, 7); if (an.im) { g.strokeStyle = c; g.lineWidth = 3; } else { g.fillStyle = c; g.fill(); g.strokeStyle = '#2a241b'; } g.stroke(); }
   return P;
 }

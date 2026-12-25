@@ -16,6 +16,8 @@ const LOOK = {
   texas: { seed: 35.5, top: '#3a7ccb', low: '#e2e6dc', haze: '#c6cdc4', grass: '#8b8449', dry: '#b09a62', rock: '#a79f90', dirt: '#a58560', tree: '#8f9a70', amp: 0.34, snow: 9, line: 0.85, gold: 0, aspen: 0, oak: true, rocky: true },
   safari: { seed: 12.7, top: '#3f84cf', low: '#d5e3e4', haze: '#b9cbc8', grass: '#62783a', dry: '#87904f', rock: '#8d877c', dirt: '#86694c', tree: '#7f9c62', amp: 0.4, snow: 9, line: 0.85, gold: 0, aspen: 0, oak: true, green: true },
   steep: { seed: 63.2, top: '#3472bd', low: '#d5dfe0', haze: '#b3c1c6', grass: '#6b7340', dry: '#94895a', rock: '#8c8378', dirt: '#8a7055', tree: '#87997b', amp: 1.0, snow: 0.9, line: 0.66, gold: 0, aspen: 0.08, rocky: true },
+  teeth: { seed: 52.6, top: '#3a74bd', low: '#dcdfd8', haze: '#bcc4c0', grass: '#6a7440', dry: '#968a56', rock: '#878078', dirt: '#84694d', tree: '#869a78', amp: 0.75, snow: 1.0, line: 0.62, gold: 0.5, aspen: 0.35 },
+  world: { seed: 74.9, top: '#3376c4', low: '#d6e4ea', haze: '#b7c8d2', grass: '#68793c', dry: '#8f8a52', rock: '#8c867d', dirt: '#887156', tree: '#8a9d7c', amp: 0.95, snow: 0.8, line: 0.58, gold: 0, aspen: 0.2 },
 };
 let gl; export const useRenderer = r => { gl = r; };
 
@@ -271,7 +273,7 @@ export function makeStation(st, course) {
   if (wood) { const logs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 7, 12), rockMat('#7a6a58'), 7); for (let i = 0; i < 7; i++) { const x = (R() < 0.5 ? -1 : 1) * (5.5 + R() * 11), z = -4 - R() * run; logs.setMatrixAt(i, M.compose(V.set(x, hgt(x, z) + 0.2, z), Q.setFromEuler(F.set(Math.PI / 2, 0, R() * 1.2 - 0.6 + (Math.abs(x) > 9 ? 1 : 0))), E.set(1, 1, 1))); } logs.castShadow = logs.receiveShadow = true; logs.frustumCulled = false; g.add(logs); }
 
   const holder = new THREE.Group(), at = [0, st.rise, -run];
-  holder.add(an.group); an.group.traverse(o => { o.userData.keep = true; }); holder.position.set(...at); holder.rotation.y = st.yaw; g.add(holder);
+  holder.add(an.group); an.group.traverse(o => { o.userData.keep = true; }); holder.position.set(...at); holder.rotation.y = st.yaw; holder.scale.x = st.left ? -1 : 1; g.add(holder);
   if (an.steel || st.animal === 'bomb') holder.rotation.y = 0;
   if (L.night) { // a rope light on the ground round the target, a warm lamp, and small markers up the lane
     const size = Math.max(0.9, (an.box.max.x - an.box.min.x) * 0.62), ring = Array.from({ length: 28 }, (_, i) => { const a = i / 28 * Math.PI * 2, x = Math.cos(a) * size * 1.05, z = -run + Math.sin(a) * size * 0.8; return new THREE.Vector3(x, hgt(x, z) + 0.05, z); });
@@ -279,10 +281,10 @@ export function makeStation(st, course) {
     const lamp = new THREE.PointLight('#ffd6a0', 16 + size * 9, 26, 1.7); lamp.position.set(-flip * size * 0.7, st.rise + 0.7 + an.vital.y * 0.7, -run + size * 0.9 + 1.4); g.add(lamp);
     const n = Math.min(14, Math.floor(run / 5) * 2), o = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.2, 1) }), n); for (let i = 0; i < n; i++) { const x = (i % 2 ? 1 : -1) * 2.6, z = -4 - Math.floor(i / 2) * (run - 8) / Math.max(1, n / 2 - 1); o.setMatrixAt(i, M.makeTranslation(x, hgt(x, z) + 0.3, z)); } o.frustumCulled = false; g.add(o);
   }
-  const cs = Math.cos(holder.rotation.y), sn = Math.sin(holder.rotation.y);
-  const local = p => { const x = p[0] - at[0], z = p[2] - at[2]; return [x * cs - z * sn, p[1] - at[1], x * sn + z * cs]; };
-  const world = p => [p[0] * cs + p[2] * sn + at[0], p[1] + at[1], -p[0] * sn + p[2] * cs + at[2]];
-  const reach = Math.max(4, Math.hypot(an.box.max.x - an.box.min.x, an.box.max.y) + 0.5), target = world([an.vital.x, an.vital.y, 0]), tall = an.box.max.y - an.box.min.y;
+  const cs = Math.cos(holder.rotation.y), sn = Math.sin(holder.rotation.y), m = holder.scale.x;   // m: -1 when the animal faces left
+  const local = p => { const x = p[0] - at[0], z = p[2] - at[2]; return [(x * cs - z * sn) * m, p[1] - at[1], x * sn + z * cs]; };
+  const world = p => [p[0] * m * cs + p[2] * sn + at[0], p[1] + at[1], -p[0] * m * sn + p[2] * cs + at[2]];
+  const reach = Math.max(4, Math.hypot(an.box.max.x - an.box.min.x, an.box.max.y) + 0.5), target = world([an.vital.x, an.vital.y, an.vital.z ?? 0]), tall = an.box.max.y - an.box.min.y;
   return {
     group: g, kind: 'course', target, wind, thin() { greens.count = Math.floor(plants.length * 0.55); }, rise: st.rise, bg: L.haze, fog: [70, 900], animal: an, ground: hgt,
     looks: [Math.max(tall, an.box.max.x - an.box.min.x) * 1.25, an.vital.r8 * 8, an.vital.r8 * 3.6],   // how much the binoculars show, in metres

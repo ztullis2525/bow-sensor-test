@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
-import { getAnimal, RINGS as FOAM_RINGS } from './animals.js';
+import { getAnimal, loadTargets, RINGS as FOAM_RINGS } from './animals.js';
 import { makeStation, prepare, useRenderer } from './mountain.js';
 import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
@@ -127,7 +127,7 @@ function homeScreen(g, p) {
   const needs = S.sensors && !cfg.cal;
   if (needs) row('Set up my bow', 'Do this first. It takes under a minute.', startSetup, true);
   row('Indoor 3-spot', '20 yards, three spots, two-minute ends', () => openMenu(indoorScreen));
-  row('Mountain 3D course', 'Eight courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
+  row('Mountain 3D course', 'Ten courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
   row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]} housing`, () => openMenu(pinScreen));
   row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
@@ -143,7 +143,7 @@ function indoorScreen(g, p) {
 const pick = { course: 'warmup', count: 10 };
 function courseScreen(g, p) {
   head(p, 'Mountain 3D course', homeScreen);
-  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 4 * 253, 130 + Math.floor(i / 4) * 112, 241, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 29 }));
+  Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 5 * 202, 130 + Math.floor(i / 5) * 112, 192, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 24 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
   [5, 10, 25].forEach((n, i) => p.button(`${n} targets`, 50 + i * 340, 415, 320, 76, () => { pick.count = n; p.redraw(); }, { on: pick.count === n }));
   p.text('Sight', 50, 534, 30, '#c9c8b8');
@@ -205,8 +205,12 @@ function resultScreen(r) {
 
 // ---------- rounds ----------
 function begin(r) {
-  S.round = r; r.start(); play();
+  if (!r.list) { S.round = r; r.start(); return play(); }
+  waiting = r; const go = () => { if (waiting !== r) return; waiting = null; S.round = r; r.start(); play(); };
+  openMenu((g, p) => { head(p, 'Setting out the targets', (g, p) => { waiting = null; courseScreen(g, p); }); p.text('One moment.', 50, 240, 40, '#f4f1e6'); });
+  return loadTargets(r.list.map(s => s.animal)).then(go);
 }
+let waiting = null;
 function play() {
   
   buildSight();   // the dial depends on the current pins
