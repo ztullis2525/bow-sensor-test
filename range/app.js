@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
@@ -13,7 +13,7 @@ const FPS = 0.3048;
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
 const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
-cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: [...(cfg.bow?.colors || SIGHT_DEFAULT.colors)] };
+cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: SIGHT_DEFAULT.colors.map((c, i) => cfg.bow?.colors?.[i] || c) };
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
 
@@ -66,7 +66,7 @@ class Panel {
   button(label, x, y, w, h, fn, o = {}) {
     const g = this.tex.ctx, i = this.buttons.length, hot = this.hover === i;
     g.beginPath(); g.roundRect(x, y, w, h, 14); g.fillStyle = o.on ? '#ff7a1a' : hot ? '#46502f' : '#2a3120'; g.fill(); g.lineWidth = 4; g.strokeStyle = hot ? '#fff' : 'rgba(0,0,0,0)'; g.stroke();
-    this.text(label, x + 24, y + (o.sub ? h * 0.46 : h * 0.62), o.size || 32, o.on ? '#1d0c00' : '#f4f1e6', true);
+    const mid = w < 120 && !o.sub; this.text(label, mid ? x + w / 2 : x + 24, y + (o.sub ? h * 0.46 : h * 0.62), o.size || 32, o.on ? '#1d0c00' : '#f4f1e6', true, mid ? 'center' : 'left');
     if (o.sub) this.text(o.sub, x + 24, y + h * 0.78, 25, o.on ? '#1d0c00' : '#c9c8b8');
     this.buttons.push({ x, y, w, h, fn });
   }
@@ -132,7 +132,7 @@ function homeScreen(g, p) {
   row('Indoor 3-spot', '20 yards, three spots, two-minute ends', () => openMenu(indoorScreen));
   row('Mountain 3D course', 'Ten courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
-  row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]} housing`, () => openMenu(pinScreen));
+  row('My sight', `${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)}, ${HOUSINGS[cfg.bow.housing]}`, () => openMenu(housingScreen));
   row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
 }
 function indoorScreen(g, p) {
@@ -158,10 +158,10 @@ function courseScreen(g, p) {
   p.button('Start course', 50, 700, 1000, 110, () => { const r = new Course(pick.course, pick.count, pick.next.seed); pick.next = null; begin(r); }, { size: 40 });
 }
 const pinName = v => v.toFixed(3).slice(1);
-const setBow = (k, v) => { cfg.bow[k] = v; saveCfg(); buildSight(); menu.redraw(); };
+const setBow = (k, v) => { cfg.bow[k] = v; if (k === 'housing' && PRESETS[v]) Object.assign(cfg.bow, PRESETS[v], { colors: [...PRESETS[v].colors] }); saveCfg(); buildSight(); menu.redraw(); };
 function sightPreview(g, p, tab) {
   head(p, 'My sight', homeScreen);
-  [['Pins', pinScreen], ['Housing', housingScreen]].forEach(([l, f], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => openMenu(f), { on: tab === f, size: 28 }));
+  [['Sight', housingScreen], ['Pins', pinScreen]].forEach(([l, f], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => openMenu(f), { on: tab === f, size: 28 }));
   const R = 206 / (info.peepRatio * 1.2), x = 262, y = 372; g.save(); g.beginPath(); g.arc(x, y, 212, 0, 7); g.clip();
   const sky = g.createLinearGradient(0, y - 210, 0, y + 210); sky.addColorStop(0, '#9cc7e0'); sky.addColorStop(0.55, '#d8e4d4'); sky.addColorStop(0.56, '#8c9a55'); sky.addColorStop(1, '#5e6c36'); g.fillStyle = sky; g.fillRect(x - 212, y - 212, 424, 424);
   const f = R * 0.2 * info.lens; ['#45b1e6', '#ee3b30', '#fbe62f'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - info.offsets[0] * R, f * (1 - i * 0.33), 0, 7); g.fill(); });
@@ -172,17 +172,17 @@ function opts(p, label, x, y, w, list, key, size = 28) {
 }
 function pinScreen(g, p) {
   sightPreview(g, p, pinScreen);
-  Object.entries(PINS).forEach(([id, [l]], i) => p.button(l, 510, 148 + i * 90, 545, 78, () => setBow('pins', id), { on: cfg.bow.pins === id, size: 30 }));
+  Object.entries(PINS).forEach(([id, [l]], i) => p.button(l, 510, 144 + i * 77, 545, 67, () => setBow('pins', id), { on: cfg.bow.pins === id, size: 30 }));
   opts(p, 'Pin size, inches', 50, 658, 480, PIN_SIZES.map(v => [v, pinName(v)]), 'size', 32);
   p.text('Pin colors, top to bottom. Tap to change.', 545, 646, 26, '#c9c8b8'); const names = Object.keys(COLORS);
-  for (let i = 0; i < info.n; i++) { const x = 545 + i * 128; p.button('', x, 658, 114, 72, () => { cfg.bow.colors[i] = names[(names.indexOf(cfg.bow.colors[i]) + 1) % names.length]; setBow('colors', cfg.bow.colors); }); g.fillStyle = COLORS[cfg.bow.colors[i]]; g.beginPath(); g.arc(x + 57, 694, 20, 0, 7); g.fill(); }
+  for (let i = 0; i < info.n; i++) { const x = 545 + i * 103; p.button('', x, 658, 93, 72, () => { cfg.bow.colors[i] = names[(names.indexOf(cfg.bow.colors[i]) + 1) % names.length]; setBow('colors', cfg.bow.colors); }); g.fillStyle = COLORS[cfg.bow.colors[i]]; g.beginPath(); g.arc(x + 46, 694, 20, 0, 7); g.fill(); }
   if (info.n > 1) { opts(p, 'Top pin, yards', 50, 772, 330, [[20, '20'], [25, '25'], [30, '30']], 'top'); opts(p, 'Yards between pins', 400, 772, 240, [[5, '5'], [10, '10']], 'gap'); p.text(`Pins: ${info.yards.join(', ')} yd`, 665, 818, 30); }
   else p.text('One pin. Dial it to the distance, or let Auto do it.', 50, 800, 30, '#c9c8b8');
 }
 function housingScreen(g, p) {
   sightPreview(g, p, housingScreen);
-  opts(p, 'Housing', 510, 190, 557, Object.entries(HOUSINGS), 'housing');
-  opts(p, 'Sight ring', 510, 312, 557, Object.keys(RINGS).map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring', 22);
+  opts(p, 'Sight', 510, 190, 557, Object.entries(HOUSINGS), 'housing', 24);
+  opts(p, 'Sight ring', 510, 312, 557, Object.keys(RINGS).map(k => [k, k[0].toUpperCase() + k.slice(1)]), 'ring', 21);
   opts(p, 'Inside width', 510, 434, 557, [[1.75, '1.75 in'], [2, '2 in']], 'dia');
   opts(p, 'Peep', 510, 556, 557, [['snug', 'Tight to housing'], ['open', 'Open']], 'fit', 26);
   opts(p, 'Lens', 50, 690, 490, [[1, 'None'], [2, '2x'], [4, '4x']], 'lens'); opts(p, 'Bow', 560, 690, 507, [['right', 'Right-handed'], ['left', 'Left-handed']], 'side', 26);

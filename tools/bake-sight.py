@@ -82,6 +82,30 @@ cap = [(T * 1.42 * math.sin(q * .314), T * 1.42 * math.cos(q * .314)) for q in r
 layers['post'] = [post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.3, T * 1.4), (-.05, T * 1.02, T * 2), (-.5, T * 1.25, T * 3), (-.62, T * 1.9, T * 4), (-1.38, T * 2.2, T * 5)], pin)]
 a = post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.3, T * 1.4), (-.05, T * 1.02, T * 1.6), (-.55, T * 1.15, T * 2.2), (-.68, T * 1.7, T * 3), (-1.1, T * 1.7, T * 3)], pin); a.rotation_euler = (0, 0, math.pi / 2); layers['arm'] = [a]
 
+# Glide 1 and Glide 2: slider sights with a cartridge inside the scope that carries the pins. Its opening is a circle with flat sides
+def cart(name, r, right, low, m, wall):   # right, low: where the flat sides are
+    n = 480; rows = [(None, -.42), (.055, -.42), (.012, -.445), (0, -.50), (0, -.74), (.03, -.76), (None, -.76)]; v = []
+    for i in range(n):
+        a = i / n * 2 * math.pi; q = [1 / r, max(0, math.cos(a)) / right, max(0, -math.sin(a)) / low]; h = sum(k ** 18 for k in q) ** (-1 / 18)
+        for d, z in rows: R = wall if d is None else min(wall, h + d); v.append((R * math.cos(a), R * math.sin(a), z))
+    k = len(rows); f = [(i * k + j, (i + 1) % n * k + j, (i + 1) % n * k + j + 1, i * k + j + 1) for i in range(n) for j in range(k - 1)]
+    o = add(name, v, f, m); e = o.modifiers.new('e', 'EDGE_SPLIT'); e.split_angle = math.radians(35); return o
+poly = mat('polymer', (.0085, .0088, .0095), .55, 0, coat=.02, bump=('noise', 150, .0022)); poly.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = .16; far = 9
+def block(y0, y1, w): return box('clamp', -w, w, y0, y1, -.60, .03, poly, .035)
+o1, o2 = 1.13, 1.18
+layers['body_glide1'] = [lathe('housing', [(1.046, -.03), (1.050, .004), (1.062, .016), (1.10, .016), (1.122, .004), (o1, -.03), (o1, -.9), (1.0, -.9), (1.0, -.05), (1.046, -.05)], poly), lathe('bore', [(.999, -.05), (1.0, -.05), (1.0, -.88), (.985, -.88)], dark), block(1.075, 1.20, .43), block(-1.20, -1.075, .43), box('arm', o1 - .02, 2.2, -.20, .20, -.55, -.16, bead, .03)] + screw(1.24, .10, -.13, .036) + screw(1.24, -.10, -.13, .036)
+layers['body_glide2'] = [lathe('housing', [(1.02, -.10), (1.17, -.10), (1.20, -.13), (1.20, -.9), (1.0, -.9), (1.0, -.12)], poly), lathe('bore', [(.999, -.10), (1.0, -.10), (1.0, -.88), (.985, -.88)], dark), box('arm', 1.17, 2.2, -.22, .22, -.60, -.22, bead, .03)] + screw(1.30, .12, -.19, .036) + screw(1.30, -.12, -.19, .036)
+layers['ring_glide1'] = [lathe('ring', [(1.0, -.08), (1.0, .002), (1.006, .012), (1.024, .015), (1.042, .012), (1.047, .002), (1.047, -.08)], glow)]
+layers['ring_glide2'] = [lathe('ring', [(1.0, -.12), (1.0, .0), (1.020, .030), (1.034, .040), (1.130, .040), (1.150, .032), (o2, -.004), (o2, -.12)], glow)]
+layers['cart_glide1'] = [cart('cart', .885, .68, .705, poly, .999), post([(-.612 + y * .8, w * .8, T) for w, y in cap] + [(-.63, T * .9, T), (-.675, T * .9, T), (-.70, T * 2.6, T * 2), (-.76, T * 3.6, T * 2)], poly)]
+layers['cart_glide2h'] = [cart('cart', .875, .645, far, poly, .999)]; layers['cart_glide2v'] = [cart('cart', .875, far, .63, poly, .999)]
+clear = mat('spirit', (.20, .80, .03), .04, 0, coat=1, emit=.30)
+g = [seat(-.991, VY - VH / 2 - .004, -.34, -.03, poly, 'seat', .006), seat(VY + VH / 2 + .003, VY + VH / 2 + .020, -.34, -.03, poly, 'lip', .005), seat(VY - VH / 2 - .01, VY + VH / 2 + .01, -.34, -.22, paint, 'back'), rod('fluid', -e, e, VY, -.10, VH * .39, clear), rod('vial', -e - .012, e + .012, VY, -.10, VH * .5, glass)]
+for x in (-VH * 1.12, VH * 1.12): q = lathe('line', [(VH * .505, -.003), (VH * .515, -.003), (VH * .515, .003), (VH * .505, .003)], ink, 64); q.rotation_euler = (0, math.pi / 2, 0); q.location = (x, VY, -.10); q.scale = (1, 1, 2.0); g.append(q)
+layers['level_glide'] = g
+layers['post_glide'] = [post([(T * 1.75, T * 2.7, T * 2.0), (T * 1.45, T * 2.95, T * 2.4), (-.05, T * 2.95, T * 2.6), (-1.38, T * 2.95, T * 5)], pin)]   # the upright of these is one straight blade
+a = post([(y, w, T * 1.3) for w, y in cap] + [(-T * 1.2, T * 1.25, T * 1.4), (-.05, T * 1.0, T * 1.6), (-.36, T * 1.45, T * 2.2), (-.42, T * 2.3, T * 3), (-.60, T * 2.5, T * 3), (-.64, T * 3.6, T * 3), (-1.1, T * 3.6, T * 3)], pin); a.rotation_euler = (0, 0, math.pi / 2); layers['arm_glide'] = [a]
+
 cam = bpy.data.cameras.new('eye'); cam.type = 'PERSP'; cam.sensor_width = 36; cam.lens = 36 * 34.3 / (2 * VIEW); cam.clip_end = 200; eye = bpy.data.objects.new('eye', cam); eye.location = (0, 0, 34.3); sc.collection.objects.link(eye); sc.camera = eye
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; im = t.nodes.new('ShaderNodeTexEnvironment'); im.image = bpy.data.images.load(HDR); mp = t.nodes.new('ShaderNodeMapping'); tc = t.nodes.new('ShaderNodeTexCoord'); mp.inputs['Rotation'].default_value = (math.pi / 2, 0, math.radians(float(os.environ.get('TURN', 75)))); mp.vector_type = 'POINT'; t.links.new(tc.outputs['Generated'], mp.inputs[0]); t.links.new(mp.outputs[0], im.inputs[0]); t.links.new(im.outputs[0], t.nodes['Background'].inputs[0]); t.nodes['Background'].inputs[1].default_value = float(os.environ.get('LIGHT', 1))
 r = sc.render; r.engine = 'CYCLES'; r.resolution_x = r.resolution_y = int(os.environ.get('SIZE', 1536)); r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.image_settings.color_depth = '8'; sc.cycles.samples = N; sc.cycles.use_denoising = True; sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = 0.02; sc.cycles.max_bounces = 10; sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Punchy'; sc.view_settings.exposure = float(os.environ.get('EXPOSURE', 1.2))
@@ -89,14 +113,15 @@ r = sc.render; r.engine = 'CYCLES'; r.resolution_x = r.resolution_y = int(os.env
 cloth = mat('archer', (.035, .04, .03), .9)
 for at, size in (((0, -1, 41), (4.2, 5.5, 3)), ((0, -17, 43), (12, 11, 4))):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=at); q = bpy.context.object; q.scale = size; q.data.materials.append(cloth); q.visible_camera = False
-os.makedirs(OUT, exist_ok=True); keep = layers['body_hunter']
+os.makedirs(OUT, exist_ok=True); 
 for name, objs in layers.items():
     if ONLY and name not in ONLY: continue
     # neighbours stay in the scene, unseen, so every part still catches their shadows and reflections
-    body = layers[name] if name.startswith('body_') else keep; near = set(body) | set(layers['ring']) | set(layers['level'])
+    k = next((q for q in ('glide1', 'glide2') if q in name), 'glide2' if 'glide' in name else None); mates = ('body_' + k, 'ring_' + k, 'level_glide') if k else ('body_hunter', 'ring', 'level')
+    body = layers[name] if name.startswith('body_') else layers[mates[0]]; near = set(body) | set(layers[mates[1]]) | set(layers[mates[2]])
     for l in layers.values():
         for o in l: o.hide_render = not (o in objs or (o in near and not name.startswith(('post', 'arm')))); o.visible_camera = o in objs
     for o in objs: o.hide_render = False; o.visible_camera = True
     if name.startswith('body_'):
-        for o in layers['ring'] + layers['level']: o.visible_camera = False
+        for o in layers[mates[1]] + layers[mates[2]]: o.visible_camera = False
     r.filepath = f'{OUT}/{name}.png'; bpy.ops.render.render(write_still=True); print('done', name, flush=True)
