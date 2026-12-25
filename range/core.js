@@ -199,20 +199,37 @@ export const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) /
 // ---------- mountain course ----------
 // Distances, steepness and shot types follow what the big mountain shoots publish. top: the best score per arrow.
 const w = s => s.trim().split(/\s+/);
-const DEER = w('whitetail whitetail2 whitetail3 whitetail4 whitetail5 muley muley2 elk elk2 elk3 moose caribou antelope antelope2 bedded'), RAMS = w('bighorn bighorn2 goat aoudad chamois');
-const TEETH = w('bear bear2 bear3 grizzly grizzly2 brownbear coyote wolf howler cougar cougar2 lynx wolverine fox'), SMALL = w('raccoon woodchuck turkey turkey2 javelina fox'), HOGS = w('boar boar2 boar3 javelina warthog');
-export const COURSES = {
-  warmup: { name: 'Foothills', min: 15, max: 40, slope: 8, end: 'elk2', about: 'Meadows and timber. A good first course.', cast: [...DEER, ...RAMS, ...TEETH, ...SMALL, ...HOGS] },
-  mid: { name: 'Ridge', min: 30, max: 70, slope: 16, about: 'Ski slopes in the fall, uphill and down.', cast: [...DEER, ...RAMS, ...TEETH, ...HOGS, 'bison', 'bison2'] },
-  long: { name: 'Summit', min: 40, max: 130, slope: 22, about: 'Long bombs above the trees.', cast: [...DEER, ...RAMS, ...TEETH, 'bison', 'bison2', 'stag'] },
-  night: { name: 'Night Shoot', min: 15, max: 60, slope: 10, scenes: ['meadow', 'slope', 'timber'], about: 'After dark. Rope lights show you the target.', cast: [...TEETH, ...HOGS, ...w('raccoon whitetail whitetail3 muley panther leopard hyena lion')] },
-  trail: { name: 'Western Trail', min: 4, max: 101, slope: 9, scenes: ['meadow', 'timber', 'lake'], trail: true, top: 11, about: 'Oak country, 4 yards out to a moose at 101. Scores 11, 10, 8.', cast: [...DEER, ...RAMS, ...TEETH, ...SMALL, ...HOGS, 'bison'] },
-  texas: { name: 'Texas Exotics', min: 20, max: 85, slope: 8, scenes: ['meadow', 'timber', 'canyon'], end: 'nilgai', about: 'Nilgai, aoudad, blackbuck and more in the hill country.', cast: w('nilgai axis fallow stag aoudad blackbuck oryx gemsbok gazelle impala whitetail whitetail5 boar boar2 javelina turkey turkey2 raccoon gator') },
-  safari: { name: 'Safari & Dinos', min: 15, max: 90, slope: 6, scenes: ['meadow', 'timber', 'lake'], end: 'giraffe', about: 'Lion, leopard, giraffe, and a few that died out.', cast: w('giraffe rhino lion leopard panther hyena warthog impala blesbok gazelle gemsbok gator raptor stego duckbill') },
-  steep: { name: 'Backcountry', min: 40, max: 150, slope: 30, scenes: ['slope', 'timber', 'canyon', 'cliff', 'lake'], about: 'The hardest one. Steep, and out to 150 yards.', cast: [...RAMS, ...w('elk elk2 elk3 stag moose muley muley2 caribou grizzly grizzly2 bear2 bison cougar')] },
-  teeth: { name: 'Predators', min: 15, max: 70, slope: 12, scenes: ['meadow', 'timber', 'slope', 'canyon'], end: 'grizzly', about: 'Bears, wolves and big cats. Everything here bites.', cast: [...TEETH, ...w('lion leopard panther hyena gator raptor')] },
-  world: { name: 'World Tour', min: 15, max: 110, slope: 14, about: 'Every target in the game can turn up.', cast: Object.keys(HERD) },
+const DEER = w('whitetail whitetail2 whitetail3 whitetail4 whitetail5 muley muley2 elk elk2 elk3 antelope antelope2 bedded'), RAMS = w('bighorn bighorn2 goat');   // North America
+const TEETH = w('bear bear2 bear3 grizzly grizzly2 brownbear coyote wolf howler cougar cougar2 lynx wolverine fox'), SMALL = w('raccoon woodchuck turkey turkey2 fox');
+// Places: what lives there, and which kinds of shot fit the land. Each has its own look (trees, plants, ground, skyline) in mountain.js.
+const place = (look, name, scenes, cast) => ({ look, name, scenes: w(scenes), cast: w(cast) });
+const PLACES = {
+  rockies: place('world', 'Rocky Mountains', 'meadow slope timber lake canyon cliff', 'elk elk2 muley muley2 bighorn bighorn2 goat cougar bear grizzly'),
+  sahara: place('sahara', 'Sahara Desert', 'meadow slope canyon', 'oryx aoudad gazelle hyena'),
+  swamp: place('swamp', 'Southern swamp', 'meadow timber lake', 'gator whitetail4 bedded boar boar3 bear2 raccoon turkey'),
+  tundra: place('tundra', 'Arctic tundra', 'meadow slope lake', 'caribou moose brownbear wolf howler wolverine fox'),
+  savanna: place('safari', 'African savanna', 'meadow lake', 'giraffe rhino lion leopard hyena warthog impala blesbok gazelle gemsbok'),
+  jungle: place('jungle', 'The lost world', 'meadow timber lake', 'raptor stego duckbill'),
+  alps: place('alps', 'The Alps', 'meadow slope cliff canyon', 'chamois stag lynx brownbear wolf'),
+  india: place('india', 'Forests of India', 'meadow timber lake', 'nilgai blackbuck axis leopard panther'),
+  europe: place('europe', 'European forest', 'meadow timber lake', 'stag fallow boar boar2 lynx wolf'),
+  texas: place('texas', 'Texas Hill Country', 'meadow timber canyon', 'nilgai axis fallow aoudad blackbuck oryx gemsbok whitetail whitetail5 boar javelina turkey turkey2'),
 };
+const P = PLACES, only = (p, cast) => ({ ...p, cast: w(cast) });
+// tour: the places in order, one per target, over and over. Courses without one stay in one place.
+export const COURSES = {
+  warmup: { name: 'Foothills', min: 15, max: 40, slope: 8, about: 'Meadows and timber in the Rockies. A good first course.', cast: [...DEER, ...RAMS, ...TEETH, ...SMALL] },
+  mid: { name: 'Ridge', min: 30, max: 70, slope: 16, about: 'Ski slopes in the fall, uphill and down.', cast: [...DEER, ...RAMS, ...TEETH, 'moose', 'bison', 'bison2'] },
+  long: { name: 'Summit', min: 40, max: 130, slope: 22, scenes: ['meadow', 'slope', 'canyon', 'cliff', 'lake'], about: 'Above the trees: rock, snow and long shots.', cast: [...RAMS, ...w('elk elk2 elk3 muley muley2 caribou grizzly grizzly2 brownbear wolf howler cougar wolverine')] },
+  night: { name: 'Night Shoot', min: 15, max: 60, slope: 10, scenes: ['meadow', 'slope', 'timber'], about: 'After dark. Rope lights show you the target.', cast: [...TEETH, ...w('raccoon whitetail whitetail3 muley elk2 boar boar3')] },
+  trail: { name: 'Western Trail', min: 4, max: 101, slope: 9, scenes: ['meadow', 'timber', 'lake'], trail: true, top: 11, about: 'California oaks, 4 yards out to 101. Scores 11, 10, 8.', cast: [...DEER, ...SMALL, ...w('bighorn bighorn2 bear bear2 bear3 coyote cougar cougar2 boar boar2 boar3 javelina bison bison2 moose')] },
+  texas: { name: 'Texas Exotics', min: 20, max: 85, slope: 8, scenes: PLACES.texas.scenes, about: 'Nilgai, aoudad, blackbuck and more in the hill country.', cast: [...PLACES.texas.cast, ...w('stag gazelle impala boar2 raccoon coyote')] },
+  safari: { name: 'Safari & Dinos', min: 15, max: 90, slope: 6, tour: [P.savanna, P.savanna, P.jungle, P.savanna], about: 'The African plains, and a jungle full of dinosaurs.' },
+  steep: { name: 'Backcountry', min: 40, max: 150, slope: 30, scenes: ['slope', 'timber', 'canyon', 'cliff', 'lake'], about: 'The hardest one. Steep, and out to 150 yards.', cast: [...RAMS, ...w('elk elk2 elk3 moose muley muley2 grizzly grizzly2 bear2 bison cougar')] },
+  teeth: { name: 'Predators', min: 15, max: 70, slope: 12, tour: [place('teeth', 'Grizzly country', 'meadow timber slope canyon', TEETH.join(' ')), only(P.savanna, 'lion leopard hyena'), place('teeth', 'Grizzly country', 'timber slope canyon', TEETH.join(' ')), only(P.swamp, 'gator bear2 panther'), place('teeth', 'Grizzly country', 'meadow slope', TEETH.join(' '))], about: 'Bears, wolves, lions and gators, each on its own ground.' },
+  world: { name: 'World Tour', min: 15, max: 110, slope: 14, tour: [P.savanna, P.sahara, P.swamp, P.tundra, P.rockies, P.jungle, P.alps, P.india, P.europe, P.texas], about: 'A new part of the world at every target, and what lives there.' },
+};
+for (const c of Object.values(COURSES)) c.cast ??= [...new Set(c.tour.flatMap(p => p.cast))];
 // How far out an animal of this size is a fair shot, and how near is too near
 const bulk = id => { const a = HERD[id]; return a ? a.size * (a.kind === 't' ? 0.6 : a.kind === 'l' ? 0.35 : 1) : 1; };
 export const fair = (id, yards) => { const b = bulk(id); return yards <= (b < 0.35 ? 28 : b < 0.5 ? 38 : b < 0.75 ? 52 : b < 0.95 ? 72 : b < 1.15 ? 100 : 200) && yards >= (b > 2.5 ? 35 : b > 1.7 ? 22 : 0); };
@@ -220,41 +237,42 @@ const have = l => l.filter(a => HERD[a]), biggest = l => [...l].sort((a, b) => b
 // The kinds of shot seen at the big mountain events. from/to: yards; up/down: steepest angle as a part of the course's own.
 export const SCENES = {
   meadow: { name: 'Open meadow', from: 0, to: 200, up: 0.3, down: 0.3 },
-  slope: { name: 'Ski slope', from: 0, to: 200, up: 1, down: 1 },
+  slope: { name: 'Open hillside', from: 0, to: 200, up: 1, down: 1 },
   timber: { name: 'Through the timber', from: 0, to: 60, up: 0.4, down: 0.4 },
   lake: { name: 'Across the lake', from: 30, to: 200, up: 0.1, down: 0.1 },
   canyon: { name: 'Across the canyon', from: 34, to: 200, up: 0.5, down: 0.5 },
   cliff: { name: 'Off the cliff', from: 24, to: 75, cliff: true },
 };
 
-// A course is always the same targets on the same ground. What changes from round to round is the shooting stake: it moves a
-// little, so the distance, the slope and the angle to the target are never quite the same.
+// A course always runs over the same ground: the same places, kinds of shot and slopes, in the same order. The animals, the
+// distances and the angles are new every round. The seed decides those, so one seed is always the same round.
 export const TURN = 0.38;
 export function makeCourse(id, count, seed) {
-  const c = COURSES[id], R = rng([...id].reduce((a, q) => a * 31 + q.charCodeAt(0) | 0, 7)), stake = rng(seed), out = [], pick = l => l[Math.floor(R() * l.length)], D = Math.PI / 180;
-  let prev = '', last = '', extra = c.trail ? 0 : Object.keys(COURSES).indexOf(id); const used = new Set();
+  const c = COURSES[id], land = rng([...id].reduce((a, q) => a * 31 + q.charCodeAt(0) | 0, 7)), R = rng(seed), out = [], D = Math.PI / 180, from = (r, l) => l[Math.floor(r() * l.length)];
+  let prev = '', last = '', extra = Object.keys(COURSES).indexOf(id); const used = new Set(), reach = s => [Math.max(c.min, SCENES[s].from), Math.min(c.max, SCENES[s].to)];
   for (let i = 0; i < count; i++) {
-    let yards = Math.round(c.min + R() ** (c.trail ? 1.9 : 1) * (c.max - c.min)), animal, scene, name;
-    if (c.trail && (i === count - 1 || i % 5 === 2)) { // the famous ones: the long elk, the last big one, and the very close little ones
-      [animal, yards] = i === count - 1 ? ['moose', 101] : extra++ === 0 ? ['elk', 88] : [pick(have(['coyote', 'turkey', 'raccoon', 'fox', 'woodchuck', 'javelina'])), Math.round(4 + R() * 5)];
-      scene = yards > 60 ? 'meadow' : 'timber'; name = yards === 101 ? 'Moose at 101' : yards === 88 ? 'The long elk' : 'Up close';
-    } else if (!c.trail && i % 10 === 4 && i < Math.floor(count / 10) * 10) { // one novelty shot in every ten targets, like the prize shots at the real thing
-      animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' ? 'timber' : !c.scenes || c.scenes.includes('slope') ? 'slope' : 'meadow'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
-      yards = Math.round(animal === 'steel' ? Math.max(c.min, Math.min(c.max, 25 + R() * 20)) : c.max * (0.84 + R() * 0.1));
+    // the ground
+    const spot = c.tour?.[i % c.tour.length] ?? { look: id, scenes: c.scenes ?? Object.keys(SCENES), cast: c.cast }, end = i === count - 1, novelty = !c.trail && i % 10 === 4 && i < Math.floor(count / 10) * 10, famous = c.trail && (end ? 101 : i === 2 ? 88 : 0), close = c.trail && !end && i > 2 && i % 5 === 2;
+    const open = spot.scenes.filter(k => reach(k)[0] < reach(k)[1]), far = open.filter(k => SCENES[k].to >= c.max && k !== 'cliff'), kinds = end || famous ? far.filter(k => k === 'meadow' || k === 'lake') : open.filter(k => k !== last), pick = from(land, kinds.length ? kinds : end ? far : open), t = land() * 2 - 1, dip = land(), seedGround = Math.floor(land() * 1e6);
+    let scene = close ? 'timber' : pick, animal, yards, name = spot.name ?? (scene === 'slope' && SKI.has(id) ? 'Ski slope' : SCENES[scene].name);
+    // the target
+    if (novelty) { // like the prize shots at the real thing
+      animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' && spot.scenes.includes('timber') ? 'timber' : spot.scenes.includes('slope') ? 'slope' : 'meadow'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
+      yards = animal === 'steel' ? 22 + R() * 26 : c.max * (0.78 + R() * 0.2);
     } else {
-      if (i === count - 1) { animal = c.end ?? 'moose'; yards = Math.round(c.max * (0.88 + R() * 0.12)); }   // every course ends on the big moose
-else { const all = have(c.cast).filter(a => a !== (c.end ?? 'moose')), l = all.filter(a => a !== prev && fair(a, yards) && !used.has(a)), m = l.length ? l : all.filter(a => a !== prev && fair(a, yards)); animal = pick(m.length ? m : biggest(all).filter(a => a !== prev)); used.add(animal); }
-      scene = pick(i === count - 1 ? ['meadow', 'lake'].filter(k => yards >= SCENES[k].from && (c.scenes ?? ['meadow', 'lake']).includes(k)) : (c.scenes ?? Object.keys(SCENES)).filter(k => k !== last && yards >= SCENES[k].from && yards <= SCENES[k].to));
-      name = SCENES[scene].name;
+      const [lo, hi] = reach(scene), cast = have(spot.cast), big = biggest(cast), fresh = l => { const a = l.filter(k => k !== prev && !used.has(k)), b = l.filter(k => k !== prev); return a.length ? a : b.length ? b : l; };
+      if (famous) { yards = famous; name = yards === 101 ? 'The 101' : 'The 88'; animal = from(R, fresh(big)); }   // the two famous distances at this shoot
+      else if (close) { yards = 4 + R() * 5; name = 'Up close'; animal = from(R, fresh(cast.filter(a => bulk(a) < 0.7))); }
+      else if (end) { yards = c.max * (0.84 + R() * 0.16); const l = big.filter(a => fair(a, yards)); animal = from(R, fresh(l.length ? l : big.slice(0, 1))); }   // every course ends on something big, far away
+      else { for (let n = 0; n < 12; n++) { yards = lo + R() ** (c.trail ? 1.5 : 1) * (hi - lo); const l = cast.filter(a => fair(a, yards)), f = fresh(l); if (l.length && (f.some(a => !used.has(a) && a !== prev) || n > 7)) { animal = from(R, f); break; } } animal ??= from(R, fresh(big)); }
     }
-    prev = animal; last = scene; const q = SCENES[scene], t = R() * 2 - 1;
-    const flat = animal === 'steel' || animal === 'bomb', famous = c.trail && (yards === 88 || yards === 101), move = stake() * 2 - 1, turn = stake() * 2 - 1, climb = stake(), left = !flat && R() < 0.5, base = (q.cliff ? -(c.slope * 0.7 + 8 + R() * 6) : t * c.slope * (t > 0 ? q.up : q.down)), seed = Math.floor(R() * 1e6);
-    if (!famous) yards = Math.max(c.min, q.from, Math.min(c.max, q.to, Math.round(yards * (1 + move * 0.07) + move)));
-    const ang = base * (0.86 + climb * 0.14) * D;
-    out.push({ yards, animal, scene, name, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD, yaw: flat ? 0 : turn * TURN, left, seed });
+    used.add(animal); prev = animal; last = scene; yards = Math.max(c.min, Math.min(c.max, Math.round(yards)));
+    const q = SCENES[scene], flat = animal === 'steel' || animal === 'bomb', turn = R() * 2 - 1, climb = R(), left = !flat && R() < 0.5, ang = (q.cliff ? -(c.slope * 0.7 + 8 + dip * 6) : t * c.slope * (t > 0 ? q.up : q.down)) * (0.8 + climb * 0.2) * D;
+    out.push({ yards, animal, scene, look: spot.look, name, rise: Math.sin(ang) * yards * YD, run: Math.cos(ang) * yards * YD, yaw: flat ? 0 : turn * TURN, left, seed: seedGround });
   }
   return out;
 }
+const SKI = new Set(['mid', 'long', 'steep']);
 
 // Lakes: the height of the water, or null
 export const waterLevel = st => st.scene === 'lake' ? Math.min(0, st.rise) - 0.75 : null;

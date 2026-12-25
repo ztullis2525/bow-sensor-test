@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
-import { makeStation, prepare, fetchScenery, useRenderer } from './mountain.js';
+import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
 import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
 const $ = id => document.getElementById(id), V3 = (a = [0, 0, 0]) => new THREE.Vector3(...a), arr = v => [v.x, v.y, v.z];
@@ -141,8 +141,9 @@ function indoorScreen(g, p) {
   }
 }
 const pick = { course: 'warmup', count: 10 };
+const ahead = r => { preload(r.list[0].animal); fetchScenery(r.list[0].look); };
 function courseScreen(g, p) {
-  preload(K.makeCourse(pick.course, pick.count, 1)[0].animal); fetchScenery(pick.course);
+  ahead(pick.next?.id === pick.course && pick.next.count === pick.count ? pick.next : pick.next = new Course(pick.course, pick.count));   // the next round is drawn up now, so its first target is ready in time
   head(p, 'Mountain 3D course', homeScreen);
   Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 5 * 202, 130 + Math.floor(i / 5) * 112, 192, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 24 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
@@ -151,7 +152,7 @@ function courseScreen(g, p) {
   [['auto', 'Auto', 'Sets itself'], ['known', 'Dial it', 'Distance shown'], ['unknown', 'Judge it', 'No distance']].forEach(([id, l, s], i) => p.button(l, 50 + i * 340, 550, 320, 98, () => { cfg.sight = id; saveCfg(); p.redraw(); }, { sub: s, on: cfg.sight === id }));
   const b = best[`${pick.course}${pick.count}${cfg.sight}`];
   p.text(b ? `Your best: ${b} of ${pick.count * (c.top ?? 12)}` : 'No score yet for this course', 50, 686, 28, '#c9c8b8');
-  p.button('Start course', 50, 700, 1000, 110, () => begin(new Course(pick.course, pick.count)), { size: 40 });
+  p.button('Start course', 50, 700, 1000, 110, () => { const r = new Course(pick.course, pick.count, pick.next.seed); pick.next = null; begin(r); }, { size: 40 });
 }
 const pinName = v => v.toFixed(3).slice(1);
 const setBow = (k, v) => { cfg.bow[k] = v; saveCfg(); buildSight(); menu.redraw(); };
@@ -209,7 +210,7 @@ function begin(r) {
   if (!r.list) { S.round = r; r.start(); return play(); }
   waiting = r; const go = () => { if (waiting !== r) return; waiting = null; S.round = r; r.start(); play(); };
   openMenu((g, p) => { head(p, 'Setting out the targets', (g, p) => { waiting = null; courseScreen(g, p); }); p.text('One moment.', 50, 240, 40, '#f4f1e6'); });
-  return Promise.all([loadTargets(r.list.map(s => s.animal)), Promise.race([fetchScenery(r.id), new Promise(q => setTimeout(q, 6000))])]).then(go).catch(e => { console.error(e); waiting = null; openMenu((g, p) => { head(p, 'That did not start', homeScreen); p.text('Check your signal, then try again.', 50, 240, 40, '#f4f1e6'); p.button('Try again', 50, 320, 1000, 110, () => begin(r.again()), { size: 38 }); }); });
+  return Promise.all([loadTargets(r.list.map(s => s.animal)), Promise.race([fetchScenery(r.list[0].look), new Promise(q => setTimeout(q, 6000))])]).then(go).catch(e => { console.error(e); waiting = null; openMenu((g, p) => { head(p, 'That did not start', homeScreen); p.text('Check your signal, then try again.', 50, 240, 40, '#f4f1e6'); p.button('Try again', 50, 320, 1000, 110, () => begin(r.again()), { size: 38 }); }); });
 }
 let waiting = null;
 function play() {
@@ -221,7 +222,7 @@ function play() {
 }
 function finish(r) {
   r.done = true; const old = best[r.key] || 0; r.newBest = r.total > old; if (r.newBest) { best[r.key] = r.total; save('fulldraw.best', best); }
-  sound.good(); openMenu(resultScreen(r));
+  sound.good(); if (r.list) ahead(r.again()); openMenu(resultScreen(r));
 }
 
 function hudButtons(p) {
@@ -269,10 +270,10 @@ class Course {
   constructor(id, count, seed = Math.random() * 1e9 | 0) { Object.assign(this, { id, count, seed, i: 0, total: 0, card: [], done: false, key: `${id}${count}${cfg.sight}`, sight: cfg.sight }); this.list = K.makeCourse(id, count, seed); }
   get st() { return this.list[this.i]; }
   get label() { return `${K.COURSES[this.id].name}, target ${this.i + 1} of ${this.count}`; }
-  again() { return new Course(this.id, this.count); }
+  again() { return this.after ??= new Course(this.id, this.count); }
   get top() { return K.COURSES[this.id].top ?? 12; }
   summary() { return `out of ${this.count * this.top}, with ${this.card.filter(s => s === this.top).length} ${this.top === 11 ? 'elevens' : 'twelves'}`; }
-  start() { prepare(this.id); this.next(); }
+  start() { prepare(this.list[0].look); this.next(); (async () => { for (const s of this.list) await fetchScenery(s.look); })(); }
   next() {
     lower();
     setWorld(makeStation(this.st, this.id)); this.last = null; this.phase = 'shoot'; this.t = 0;
@@ -284,7 +285,7 @@ class Course {
   setSight() { const a = autoDial(info, this.aimFor), c = K.COURSES[this.id]; this.tip = a.tip; if (this.sight === 'auto') S.dial = a.dial; else { if (this.pins !== info.last) this.dial = null; S.dial = this.dial ??= info.n > 1 ? info.last : Math.round((c.min + c.max) / 2); this.pins = info.last; } }
   get canShoot() { return this.phase === 'shoot'; }
   turn(n) { if (this.sight === 'auto' || this.phase !== 'shoot') return; S.dial = this.dial = Math.max(info.last > 20 ? info.last : 10, Math.min(160, S.dial + n)); sound.tick(); this.hud(); }
-  update(dt) { if (this.phase !== 'score') return; this.t -= dt; const n = this.list[this.i + 1]; if (this.t > 0 || (n && this.t > -8 && !targetReady(n.animal))) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
+  update(dt) { if (this.phase !== 'score') return; this.t -= dt; const n = this.list[this.i + 1]; if (this.t > 0 || (n && this.t > -8 && !(targetReady(n.animal) && sceneryReady(n.look)))) return; pullArrows(); if (++this.i >= this.count) { this.i--; return finish(this); } this.next(); }
   landed(h) {
     const a = h.animal, s = a ? Math.min(this.top, K.scoreAnimal(world.animal.vital, a.x, a.y)) : 0;
     this.last = { ...a, score: s, hit: !!a, why: h.steel ? 'Hit the steel. That arrow is broken.' : h.tree ? 'Hit a tree.' : h.water ? 'In the lake.' : '' }; this.card.push(s); this.total += s; this.phase = 'score'; this.t = 6; const n = this.list[this.i + 1]; if (n) setTimeout(() => targetReady(n.animal) && getAnimal(n.animal), 1500); if (s >= 10) sound.good(); this.hud();

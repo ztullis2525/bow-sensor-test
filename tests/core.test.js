@@ -101,25 +101,27 @@ test('course: distances in range and a clear shot to every target', () => {
   }
 });
 
-test('courses: every shot type fits its course, and the famous shots are there', () => {
+const NOV = a => a === 'steel' || a === 'bomb';
+test('courses: every target and shot fits its place, at a fair distance', () => {
   for (const id in K.COURSES) for (const count of [5, 10, 25]) for (let seed = 1; seed < 40; seed++) {
     const c = K.COURSES[id], l = K.makeCourse(id, count, seed); assert.equal(l.length, count);
-    for (const s of l) { assert.ok(K.SCENES[s.scene], `${id}: no scene`); assert.ok(s.animal && s.name); assert.ok(!c.scenes || c.scenes.includes(s.scene)); }
-    const end = l.at(-1);
-    if (c.trail) { assert.equal(end.animal, 'moose'); assert.equal(end.yards, 101); assert.ok(l.some(s => s.animal === 'elk' && s.yards === 88)); assert.ok(!l.some(s => s.animal === 'steel' || s.animal === 'bomb')); }
-    else { assert.equal(end.animal, c.end ?? 'moose'); assert.ok(end.yards >= c.max * 0.8); }
-    for (const s of l) if (s.animal !== 'steel' && s.animal !== 'bomb') { assert.ok(HERD[s.animal], `${id}: ${s.animal} has no picture`); if (s !== end && s.name !== 'Up close') assert.ok(K.fair(s.animal, s.yards) || K.fair(s.animal, Math.round(s.yards * 0.9 - 1)) || K.fair(s.animal, Math.round(s.yards * 1.1 + 1)), `${id}: ${s.animal} at ${s.yards}`); }
+    l.forEach((s, i) => {
+      const spot = c.tour?.[i % c.tour.length] ?? { look: id, cast: c.cast, scenes: c.scenes ?? Object.keys(K.SCENES) }; assert.equal(s.look, spot.look); assert.ok(K.SCENES[s.scene] && s.name && s.yards >= c.min && s.yards <= c.max);
+      assert.ok(spot.scenes.includes(s.scene), `${id}: ${s.scene} in ${s.look}`); if (NOV(s.animal)) return;
+      assert.ok(spot.cast.includes(s.animal), `${id}: ${s.animal} in ${s.look}`); if (!c.trail && i < count - 1) assert.ok(K.fair(s.animal, s.yards), `${id}: ${s.animal} at ${s.yards}`); if (i) assert.notEqual(s.animal, l[i - 1].animal); });
+    assert.ok(l.at(-1).yards >= c.max * 0.8); if (c.trail) { assert.equal(l.at(-1).yards, 101); assert.equal(l[2].yards, count > 3 ? 88 : 0); }
   }
 });
-test('courses: the same targets every round, from a slightly different spot', () => {
-  for (const id in K.COURSES) { const a = K.makeCourse(id, 10, 1), b = K.makeCourse(id, 10, 2); let moved = 0;
-    a.forEach((s, i) => { const o = b[i]; assert.deepEqual([s.animal, s.scene, s.left, s.seed], [o.animal, o.scene, o.left, o.seed]); assert.ok(Math.abs(s.yards - o.yards) <= s.yards * 0.16 + 3); assert.ok(Math.abs(s.yaw) <= K.TURN); if (s.yards !== o.yards || s.yaw !== o.yaw) moved++; }); assert.ok(moved >= 7); }
+test('courses: the same ground every round, with new targets and distances', () => {
+  for (const id in K.COURSES) { const a = K.makeCourse(id, 10, 1); assert.deepEqual(a, K.makeCourse(id, 10, 1)); let animals = 0, yards = 0;
+    for (let seed = 2; seed < 22; seed++) K.makeCourse(id, 10, seed).forEach((s, i) => { const o = a[i]; assert.deepEqual([s.scene, s.look, s.seed], [o.scene, o.look, o.seed]); animals += s.animal !== o.animal; yards += s.yards !== o.yards; });
+    assert.ok(animals > 200 * 0.55 && yards > 200 * 0.7, `${id}: ${animals} ${yards}`); }
 });
 test('foam targets: every one has its three pictures, and rings of a sensible size on a life-size animal', () => {
   const ids = Object.keys(HERD); assert.ok(ids.length >= 50, `${ids.length} targets`);
   for (const id of ids) { const a = HERD[id]; for (const x of ['', '_n', '_g']) assert.equal(readFileSync(new URL(`../range/foam/${id}${x}.webp`, import.meta.url)).toString('latin1', 8, 12), 'WEBP');
     assert.ok(a.h < 6.2 && a.h >= (a.kind === 'l' ? 0.1 : a.size * 0.8), `${id} is ${a.h} m`); assert.ok(a.v[0] > 0.1 && a.v[0] < 0.9 && a.v[1] > 0.15 && a.v[1] < 0.9); assert.ok(a.r * 2 < a.h); }
-  for (const id in K.COURSES) for (const a of [...K.COURSES[id].cast, K.COURSES[id].end ?? 'moose']) assert.ok(HERD[a], `${id}: no ${a}`);
+  for (const id in K.COURSES) for (const a of [...K.COURSES[id].cast]) assert.ok(HERD[a], `${id}: no ${a}`);
 });
 test('steel target: outside the hole scores nothing', () => { const v = { x: 0, y: 1, r12: 0.02, r10: 0.05, r8: 0.08, out: 0 }; assert.equal(K.scoreAnimal(v, 0, 1), 12); assert.equal(K.scoreAnimal(v, 0.3, 1), 0); });
 test('every pin hits dead on at its own distance, in every layout', () => {
@@ -162,7 +164,7 @@ test('target pictures can be read when the web host passes them on from another 
 });
 
 test('every course has its scenery painted beforehand', () => {
-  for (const n of ['trees', 'plants', ...Object.keys(K.COURSES)]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
+  for (const n of ['trees', 'plants', ...new Set(Object.keys(K.COURSES).flatMap(id => K.makeCourse(id, 25, 1).map(s => s.look)))]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
 });
 
 test('one novelty shot for every ten targets, never more', () => {

@@ -8,7 +8,9 @@ Archery with a phone mounted on a training bow. The phone's motion sensors do th
   - Mountain 3D: ten courses of 5, 10 or 25 targets, 4 to 150 yards. Scores 12, 10, 8, 5 (Western Trail scores 11, 10, 8, 5). Distances and shot types follow what the big outdoor 3D shoots publish; names are our own.
     - Foothills, Ridge, Summit, Night Shoot (rope lights), Western Trail (elk at 88, moose at 101), Texas Exotics, Safari & Dinos, Backcountry (steep, to 150), Predators, World Tour
     - Meadow, ski slope, timber, lake, canyon and cliff shots, with steel buck and long-bomb novelty shots
-  - A course always has the same targets on the same ground. The shooting stake moves a little each round, so the distance, slope and angle change, but every ring can still be hit.
+  - A course always runs over the same ground, but the animals, distances and angles are new every round. Every animal lives where you shoot it.
+  - Each place has its own trees, plants, ground and skyline: Rockies, Texas Hill Country, African savanna, Sahara, Arctic tundra, Alps, swamp, jungle and more. World Tour visits ten of them.
+  - Scenery pictures are made by `tools/bake-scenery.cjs`; run it again after changing how a place looks.
   - Targets are 3D foam animals at the true size of a mature animal, with an insert and scoring rings. What an arrow hits is decided by the foam's real shape. Small animals are only set at short range.
   - Binoculars: zoom in on the scoring rings before the shot. Arrows cannot fire while they are up.
   - My sight: pin layout, pin size, pin colors, housing, peep and lens, drawn to true scale
