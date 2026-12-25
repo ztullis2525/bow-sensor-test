@@ -4,7 +4,9 @@ import { SPOTS as REAL } from './spots.js';
 // Vectors are plain [x,y,z] in metres. The archer stands at the origin and shoots toward -z.
 export const YD = 0.9144;
 export const G = 9.81;
-const DRAG = 0.0013;            // speed lost per metre, as a fraction (typical hunting/target arrow)
+// Speed lost per metre, as a fraction. Air drag is the same for a light and a heavy arrow, so the light one slows down more: 0.0016 at 400 grains
+// is about 8% over 60 yards, close to what free flight measurements of arrows found.
+let DRAG = 0.0016;
 export const SHAFT_R = 0.0046;  // 23/64" shaft: touching a line scores the higher ring
 
 export const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -15,7 +17,9 @@ export const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[
 export const angleBetween = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(norm(a), norm(b))))) * 180 / Math.PI;
 
 // ---------- flight ----------
-const FWD = 0.7, DROP = 0.09;   // arrow leaves the bow this far ahead of, and below, the aiming eye
+const FWD = 0.7; let DROP = 0.1016;   // arrow leaves the bow this far ahead of, and below, the aiming eye
+// The archer's own arrow: weight in grains, and how many inches the peep sits above it.
+export function setArrow(grains, peep) { DRAG = 0.0016 * 400 / grains; DROP = peep * 0.0254; elevCache.clear(); }
 
 export const STEP = 1 / 1000;     // same time step for setting the sight and for flying the arrow
 export function stepArrow(a, dt) { // midpoint method: under a millimetre of error at 100 yards

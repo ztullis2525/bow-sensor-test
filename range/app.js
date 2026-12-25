@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, kitWidth, loadKits, pickKit, vialOf, GLOW, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, kitWidth, loadKits, pickKit, vialOf, GLOW, RIG, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
@@ -12,8 +12,10 @@ const FPS = 0.3048;
 // ---------- saved settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
-const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
-loadKits(cfg);
+const cfg = load('fulldraw.cfg', { jolt: 25, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
+loadKits(cfg); 
+// Standard: one common hunting arrow, pins spread so they are easy to tell apart. Advanced: the archer's own numbers and real pin gaps.
+cfg.own = { ...RIG, ...cfg.own }; const rig = () => cfg.advanced ? cfg.own : { ...RIG, spacing: 'wide' }, useArrow = () => K.setArrow(rig().grains, rig().peep); useArrow();
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
 
@@ -85,7 +87,7 @@ const menu = new Panel(1100, 860, 1.25), hud = new Panel(640, 640, 0.72);
 // lens group units: 1 = the inside radius of the sight housing
 const LENS_D = 0.75, rtLens = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, type: THREE.HalfFloatType }), lensCam = new THREE.PerspectiveCamera(2, 1, 0.3, 3000);
 const lens = new THREE.Group(), pointer = new THREE.Group(), ART = 1536, art = canvasTex(ART, ART, () => {}); art.generateMipmaps = true;
-let info, viewScale = 0.5; const speed = () => cfg.speed * FPS;
+let info, viewScale = 0.5; const speed = () => rig().speed * FPS;
 const flat = (geo, o, order) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ fog: false, depthTest: false, transparent: true, toneMapped: false, ...o })); m.renderOrder = order; lens.add(m); return m; };
 const glass = flat(new THREE.CircleGeometry(1, 96), { map: rtLens.texture, toneMapped: true }, 11), face2d = flat(new THREE.PlaneGeometry(2, 2), { map: art }, 12);
 const bubble = flat(new THREE.CircleGeometry(VIAL.h * 0.44, 24), { color: '#f8ffd6', opacity: 0.92 }, 13); bubble.scale.x = 1.3;
@@ -95,7 +97,7 @@ const tri = new THREE.Mesh(new THREE.CircleGeometry(0.1, 3), new THREE.MeshBasic
 lens.position.z = -LENS_D; camera.add(lens);
 const glow = () => cfg.glow ?? (S.sensors ? 'bright' : 'true');   // on the bow the phone is an arm's length away, so the pins light up more
 function buildSight() {
-  info = sightInfo(cfg.bow, speed(), viewScale); const edge = info.peepRatio * PEEP_EDGE;           // art covers out to the edge of the peep ring
+  info = sightInfo(cfg.bow, speed(), viewScale, rig()); const edge = info.peepRatio * PEEP_EDGE;           // art covers out to the edge of the peep ring
   art.ctx.clearRect(0, 0, ART, ART);
   art.ctx.save(); art.ctx.beginPath(); art.ctx.arc(ART / 2, ART / 2, ART / 2, 0, 7); art.ctx.clip(); drawSight(art.ctx, ART / 2, ART / 2, ART / 2 / edge, cfg.bow, info, { glow: GLOW[glow()] }); art.ctx.restore(); art.needsUpdate = true;
   face2d.scale.setScalar(edge); glass.visible = info.lens > 1; tri.position.set(info.peepRatio * 1.1, 0, 0);
@@ -134,7 +136,7 @@ function homeScreen(g, p) {
   row('Mountain 3D course', 'Ten courses, 4 to 150 yards, day and night', () => openMenu(courseScreen));
   if (!needs) row('Set up my bow', cfg.cal ? 'Done. Redo it if you move the phone on the bow.' : 'For shooting with the phone on your bow', startSetup);
   row('My sight', `${PRESETS[cfg.kit]?.name ?? 'My custom build'}: ${PINS[cfg.bow.pins][0]}, ${pinName(cfg.bow.size)} ${info.n > 1 ? 'pins' : 'pin'}`, () => openMenu(sightScreen));
-  row('Settings', 'View, bow movement, arrow speed, release feel', () => openMenu(settingsScreen));
+  row('Settings', 'View, my arrow, pin glow, bow movement, release feel', () => openMenu(settingsScreen));
 }
 function indoorScreen(g, p) {
   head(p, 'Indoor 3-spot', homeScreen);
@@ -173,7 +175,7 @@ function opts(p, label, x, y, w, list, key, size = 28) {
 }
 // ready made sights first, then the one the archer builds
 function sightScreen(g, p) {
-  sightPreview(g, p); const kit = PRESETS[cfg.kit];
+  sightPreview(g, p); const kit = PRESETS[cfg.kit]; p.button('My arrow, pin gaps', 510, 40, 350, 72, () => toArrow(sightScreen), { size: 28 });
   [...Object.entries(PRESETS).map(([id, k]) => [id, k.name, k.about]), ['custom', 'My custom build', 'Pick every part yourself']].forEach(([id, l, sub], i) => p.button(l, 510, 134 + i * 88, 545, 80, () => { pickKit(cfg, id); saveCfg(); buildSight(); p.redraw(); }, { sub, on: cfg.kit === id, size: 30 }));
   if (!kit) { p.button('Change my build', 50, 660, 1000, 100, () => openMenu(housingScreen), { size: 36 }); return; }
   opts(p, 'Pins', 50, 624, 1012, kit.pins.map(v => [v, PINS[v][0]]), 'pins', 26);
@@ -181,6 +183,31 @@ function sightScreen(g, p) {
   if (info.n > 1) rows.push(['Top pin, yd', [[20, '20'], [25, '25'], [30, '30']], 'top'], ['Pin gap, yd', [[5, '5'], [10, '10']], 'gap']); rows.push(['Bow hand', [['right', 'Right'], ['left', 'Left']], 'side']);
   const each = Math.min(120, 1012 / rows.reduce((n, r) => n + r[1].length + 0.25, -0.25)); let x = 50; for (const [l, list, key] of rows) { opts(p, l, x, 742, each * list.length, list, key, 23); x += each * (list.length + 0.25); }
 }
+// The archer's own arrow and bow. The pin gaps are worked out from these, just as on a real sight.
+const ARROW_ROWS = [['speed', 'Arrow speed', 'fps', 150, 400, 1, 10], ['grains', 'Arrow weight', 'grains', 200, 900, 5, 25], ['peep', 'Peep above arrow', 'in', 2, 7, 0.25, 0], ['reach', 'Eye to sight', 'in', 22, 38, 0.5, 0]];
+const arrowBack = { to: null, next: null }, setAdvanced = v => { cfg.advanced = v; useArrow(); saveCfg(); buildSight(); };
+function arrowScreen(g, p) {
+  head(p, 'My arrow', arrowBack.to);
+  if (arrowBack.next) p.button('Next', 670, 40, 200, 72, arrowBack.next, { on: true, size: 32 });   // on the way through bow setup
+  else [[false, 'Standard'], [true, 'Advanced']].forEach(([v, l], i) => p.button(l, 420 + i * 215, 40, 200, 72, () => { setAdvanced(v); p.redraw(); }, { on: !!cfg.advanced === v, size: 28 }));
+  if (!cfg.advanced) {
+    p.text(`${RIG.grains} grain arrow at ${RIG.speed} fps`, 50, 230, 50, '#ffb21a', true); let y = p.para('Nothing to set up. Your pins are spread apart so they are easy to tell from each other, and each one still hits at its own yardage.', 50, 300, 1000, 34);
+    y = p.para('Want your own setup? Tap Advanced to put in your arrow speed, arrow weight, peep height and draw, and see the real gaps between your pins.', 50, y + 30, 1000, 34); return;
+  }
+  ARROW_ROWS.forEach(([key, label, unit, lo, hi, small, big], i) => {
+    const y = 134 + i * 92, box = cfg.own, put = v => { if (!Number.isFinite(v)) return; box[key] = Math.max(lo, Math.min(hi, Math.round(v * 100) / 100)); useArrow(); saveCfg(); buildSight(); p.redraw(); };
+    p.text(label, 50, y + 52, 32); const b = (t, x, d) => p.button(t, x, y, 100, 78, () => put(box[key] + d), { size: 28 });
+    if (big) { b(`−${big}`, 370, -big); b(`+${big}`, 950, big); } b(`−${small}`, 482, -small); b(`+${small}`, 838, small);
+    p.button(`${box[key]} ${unit}`, 594, y, 232, 78, () => put(parseFloat(prompt(`${label}, ${unit}`, box[key]))), { size: 32 });
+  });
+  p.text('Tap a number to type it in.', 50, 520, 26, '#c9c8b8');
+  [['real', 'Real pin gaps'], ['wide', 'Wider, easier to see']].forEach(([v, t], i) => p.button(t, 50 + i * 506, 540, 494, 76, () => { cfg.own.spacing = v; saveCfg(); buildSight(); p.redraw(); }, { on: cfg.own.spacing === v, size: 30 }));
+  if (info.n < 2) { p.para('Your sight has one pin, so it has no gaps. Pick a sight with more pins to see them.', 50, 670, 1000, 30); return; }
+  p.text('Real gaps for your pins', 50, 664, 28, '#c9c8b8'); const w = 1012 / info.gaps.length;
+  info.gaps.forEach((d, i) => { p.text(`${d.toFixed(3).replace(/^0/, '')} in`, 50 + i * w, 716, 44, '#ffb21a', true); p.text(`${info.yards[i]} to ${info.yards[i + 1]} yd`, 50 + i * w, 752, 26, '#f4f1e6'); });
+  if (info.squeezed) p.text('These pins would not fit in this housing, so they are drawn a little closer.', 50, 800, 27, '#ffc48f');
+}
+const toArrow = (from, next = null) => { arrowBack.to = from; arrowBack.next = next; openMenu(arrowScreen); };
 function pinScreen(g, p) {
   sightPreview(g, p, pinScreen);
   Object.entries(PINS).forEach(([id, [l]], i) => p.button(l, 510, 140 + i * 67, 545, 59, () => setBow('pins', id), { on: cfg.bow.pins === id, size: 30 }));
@@ -205,7 +232,7 @@ function settingsScreen(g, p) {
   row('View', [['wide', 'Wide'], ['life', 'Life size'], ['close', 'Close']], 'view');
   row('Pin glow', [['true', 'True size'], ['bright', 'Bright'], ['max', 'Brightest']], 'glow');
   row('Bow movement', [['real', 'Real'], ['steady', 'Steady'], ['extra', 'Extra steady']], 'steady');
-  row('Arrow speed (fps)', [[220, '220'], [280, '280'], [320, '320']], 'speed');
+  p.text('My arrow', 50, y + 58, 32); p.button(`${cfg.advanced ? 'Advanced' : 'Standard'}: ${rig().grains} grains, ${rig().speed} fps`, 390, y, 646, 82, () => toArrow(settingsScreen), { size: 29 }); y += 95;
   row('When the bow tilts', [['pin', 'Arrow hits the pin'], ['real', 'Arrow drifts']], 'cant');
   p.text('Release jolt', 50, y + 58, 32); const set = d => { cfg.jolt = Math.max(5, Math.min(100, cfg.jolt + d)); saveCfg(); p.redraw(); };
   p.button('−', 390, y, 110, 95, () => set(-2)); p.text(String(Math.round(cfg.jolt)), 575, y + 62, 42, '#fff', true, 'center'); p.button('+', 650, y, 110, 95, () => set(2));
@@ -370,9 +397,16 @@ function fly(dt) {
 }
 
 // ---------- bow setup ----------
-function startSetup() {
+function setupChoice(g, p) {
+  head(p, 'Set up my bow', homeScreen);
+  p.button('Standard setup', 50, 190, 1000, 190, () => { setAdvanced(false); mountPhone(); }, { sub: `${RIG.grains} grain arrow at ${RIG.speed} fps, pins spread apart. Just shoot.`, on: !cfg.advanced, size: 46 });
+  p.button('Advanced setup', 50, 410, 1000, 190, () => { setAdvanced(true); toArrow(setupChoice, mountPhone); }, { sub: 'Put in your own speed, arrow weight and peep height, and see your real pin gaps.', on: !!cfg.advanced, size: 46 });
+  p.para('You can switch any time under Settings, My arrow.', 50, 690, 1000, 32);
+}
+const startSetup = () => openMenu(setupChoice);
+function mountPhone() {
   openMenu((g, p) => {
-    head(p, 'Set up my bow', homeScreen);
+    head(p, 'Set up my bow', setupChoice);
     if (!S.sensors) { p.para('No motion sensors are running. Open this page on the phone that goes on your bow, in Chrome or Safari, and tap Use my bow.', 50, 190, 1000, 36); return; }
     let y = 180; for (const t of ['1. Mount the phone tightly on the bow, screen toward you.', '2. Tap Start, draw, and hold the bow level and upright until you hear two notes.', '3. Then make three normal releases, holding steady before each one. The app learns how hard your bow jolts.', 'Only release a training bow that is made for it. Never dry fire a real bow.']) y = p.para(t, 50, y, 1000, 37) + 18;
     p.button('Start', 50, 700, 1000, 110, () => { S.mode = 'setup'; S.setup = { step: 'wait', t: 6, h: [], jolts: [], peak: 0, until: 0 }; menu.mesh.visible = false; hud.mesh.visible = true; det.reset(); layout(); setupHud(); }, { size: 40 });
@@ -553,4 +587,4 @@ if (!window.DeviceMotionEvent?.requestPermission) { addEventListener('deviceorie
 $('flat').onclick = () => { S.sensors = false; enter(); };
 fetchScenery().then(() => setTimeout(prepare, 300));   // trees and plants, while the menu is up
 requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
-if (new URLSearchParams(location.search).has('debug')) window.__fd = { hud, bino, raise, lower, prepare, get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, sightScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__fd = { hud, bino, raise, lower, prepare, get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, sightScreen, arrowScreen, setupChoice, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

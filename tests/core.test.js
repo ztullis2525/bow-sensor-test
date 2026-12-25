@@ -131,7 +131,7 @@ test('every pin hits dead on at its own distance, in every layout', () => {
     s.yards.forEach((y, i) => { // tilt the bow so pin i covers a target level with the eye
       const up = -Math.atan(s.offsets[i] / s.scale * Math.tan(s.half)), a = T.launchFrom(s, s.last, speed, [0, 0, 0], [0, Math.sin(up), -Math.cos(up)], [0, 1, 0], y, false); let q;
       while (-a.p[2] < y * K.YD) { q = a.p; K.stepArrow(a, K.STEP); }
-      const f = (y * K.YD + q[2]) / (q[2] - a.p[2]), h = q[1] + (a.p[1] - q[1]) * f; assert.ok(Math.abs(h) < 0.0035, `${pins} ${y} yd: ${h}`); assert.ok(Math.abs(s.offsets[i]) < 0.75);
+      const f = (y * K.YD + q[2]) / (q[2] - a.p[2]), h = q[1] + (a.p[1] - q[1]) * f; assert.ok(Math.abs(h) < 0.0035, `${pins} ${y} yd: ${h}`); assert.ok(Math.abs(s.offsets[i]) < 0.6);
     });
     assert.ok(s.offsets.every((o, i) => !i || o < s.offsets[i - 1]), 'longer pins sit lower');
   }
@@ -146,10 +146,10 @@ test('auto sight names the right pin', () => {
 });
 
 test('tilted bow: arrow still lands where the pin points, within 3 mm; realistic mode drifts to the low side', () => {
-  for (const pins in T.PINS) for (const deg of [-20, -5, 0, 5, 20]) {
-    const s = T.sightInfo({ ...T.SIGHT_DEFAULT, pins }, 85), t = deg / 57.29578;
+  for (const pins in T.PINS) for (const view of [0.4, 1]) for (const deg of [-20, -5, 0, 5, 20]) {
+    const s = T.sightInfo({ ...T.SIGHT_DEFAULT, pins }, 85, view), t = deg / 57.29578;
     s.yards.forEach((y, i) => {
-      const up = [Math.sin(t), Math.cos(t), 0], D = y * K.YD, low = s.elev[i] - s.mid;      // put pin i on a point straight ahead
+      const up = [Math.sin(t), Math.cos(t), 0], D = y * K.YD, low = T.pinLow(s, i);      // put pin i on a point straight ahead
       const axis = K.norm([Math.tan(low) * up[0], Math.tan(low) * up[1], -1]), u = K.norm(K.add(up, axis, -K.dot(up, axis)));
       const land = real => { const a = T.launchFrom(s, s.last, 85, [0, 0, 0], axis, u, y, real); let q; while (-a.p[2] < D) { q = a.p; K.stepArrow(a, K.STEP); } const f = (D + q[2]) / (q[2] - a.p[2]); return [q[0] + (a.p[0] - q[0]) * f, q[1] + (a.p[1] - q[1]) * f]; };
       const [x, h] = land(false); assert.ok(Math.hypot(x, h) < 0.003, `${pins} ${y} yd at ${deg}: ${x}, ${h}`);
@@ -186,9 +186,9 @@ test('slider sights: every pin sits inside the cartridge opening, at any arrow s
   }
 });
 test('slider sights: an arrow goes where the pin for that distance points', () => {
-  for (const [housing, k] of Object.entries(T.PRESETS)) for (const p of [k.bow]) for (const pins of k.pins) for (const yards of [20, 40, 60]) {
-    const speed = 85, s = T.sightInfo({ ...T.SIGHT_DEFAULT, ...p, dia: T.kitWidth(housing, pins), pins }, speed), k = s.yards.indexOf(yards), i = k < 0 ? s.n - 1 : k, dial = k < 0 || s.n === 1 ? yards : s.last;
-    const d = yards * 0.9144, eye = [0, 1.6, 0], drop = s.elev[i] - s.mid, axis = [0, Math.sin(drop), -Math.cos(drop)], a = T.launchFrom(s, dial, speed, eye, axis, [0, 1, 0], yards, false);   // pin i on the target
+  for (const [housing, k] of Object.entries(T.PRESETS)) for (const p of [k.bow]) for (const pins of k.pins) for (const yards of [20, 40, 60]) for (const view of [0.4, 1]) {
+    const speed = 85, s = T.sightInfo({ ...T.SIGHT_DEFAULT, ...p, dia: T.kitWidth(housing, pins), pins }, speed, view), k = s.yards.indexOf(yards), i = k < 0 ? s.n - 1 : k, dial = k < 0 || s.n === 1 ? yards : s.last;
+    const d = yards * 0.9144, eye = [0, 1.6, 0], drop = T.pinLow(s, i), axis = [0, Math.sin(drop), -Math.cos(drop)], a = T.launchFrom(s, dial, speed, eye, axis, [0, 1, 0], yards, false);   // pin i on the target
     let q = a.p; while (a.p[2] > -d) { q = a.p; K.stepArrow(a, K.STEP); } const f = (-d - q[2]) / (a.p[2] - q[2]), y = q[1] + (a.p[1] - q[1]) * f;
     assert.ok(Math.abs(y - 1.6) < 0.02 && Math.abs(a.p[0]) < 0.01, `${housing} ${pins} ${yards}: ${((y - 1.6) * 100).toFixed(1)} cm off`);
   }
@@ -207,4 +207,21 @@ test('pin glow never hides which pin size is on, and lit dots never touch', () =
     for (const g of Object.values(T.GLOW)) for (const size of k.sizes) assert.ok(T.dotRadius({ size, dia: T.kitWidth(id, pins) }, s, g) * 2 <= Math.max(room, size * 2), `${id} ${pins} ${gap}`);
   }
   const one = T.sightInfo(T.SIGHT_DEFAULT, 85); for (const g of Object.values(T.GLOW)) assert.ok(T.dotRadius({ size: 0.019, dia: 1.75 }, one, g) > T.dotRadius({ size: 0.010, dia: 1.75 }, one, g) * 1.15);
+});
+test('wider spacing: pins stand well apart, and holding between two of them works', () => {
+  for (const [id, k] of Object.entries(T.PRESETS)) for (const pins of k.pins) for (const gap of [5, 10]) for (const fps of [220, 280, 320]) {
+    const speed = fps * 0.3048, s = T.sightInfo({ ...T.SIGHT_DEFAULT, ...k.bow, pins, gap, dia: T.kitWidth(id, pins) }, speed, 0.45, { ...T.RIG, spacing: 'wide' }); if (s.n < 2) continue;
+    const near = Math.min(...s.offsets.slice(1).map((o, i) => s.offsets[i] - o)), r = T.dotRadius({ size: k.bow.size, dia: 1.75 }, s, T.GLOW.bright); assert.ok(near > r * 4, `${id} ${pins} ${gap} ${fps}: ${near} for dots of ${r}`);   // at least a full dot of daylight
+    const y = s.yards[0] + gap / 2, frac = (K.sightElevation(y, speed) - s.elev[0]) / (s.elev[1] - s.elev[0]), a = T.pinLow(s, 0) + (T.pinLow(s, 1) - T.pinLow(s, 0)) * frac; let q;   // halfway in yards, held between the top two
+    const f = T.launchFrom(s, s.last, speed, [0, 0, 0], [0, Math.sin(a), -Math.cos(a)], [0, 1, 0], y, false); while (-f.p[2] < y * K.YD) { q = f.p; K.stepArrow(f, K.STEP); } assert.ok(Math.abs(f.p[1]) < 0.02, `${id} ${pins} ${y} yd: ${f.p[1]}`);
+  }
+});
+test('real pin gaps: worked out from speed, weight, peep height and reach', () => {
+  const c = { ...T.SIGHT_DEFAULT, pins: 'h3', dia: 2 }, fps = 0.3048, gaps = (v, rig = {}) => { const r = { ...T.RIG, ...rig }; K.setArrow(r.grains, r.peep); const s = T.sightInfo(c, v * fps, 0.5, r); K.setArrow(T.RIG.grains, T.RIG.peep); return s; };
+  const base = gaps(280), slow = gaps(240), light = gaps(280, { grains: 300 }), high = gaps(280, { peep: 5.5 }), far = gaps(280, { reach: 33 });
+  // by hand, without drag: angle = drop / distance = g d / 2 v^2 - height / distance
+  const hand = (a, b) => { const v = 280 * fps, f = y => 9.81 * (y * K.YD - 0.7) / (2 * v * v) + 0.1016 / (y * K.YD); return (f(b) - f(a)) * 30; };
+  assert.ok(Math.abs(base.gaps[0] - hand(20, 30)) < 0.012 && Math.abs(base.gaps[1] - hand(30, 40)) < 0.012, `${base.gaps} against ${hand(20, 30)}, ${hand(30, 40)}`);
+  assert.ok(slow.gaps[0] > base.gaps[0] * 1.2, 'slower arrow, wider gaps'); assert.ok(light.gaps[1] > base.gaps[1], 'lighter arrow slows down more'); assert.ok(high.gaps[0] < base.gaps[0], 'higher peep, tighter gaps up close'); assert.ok(far.gaps[0] > base.gaps[0] * 1.05);
+  base.gaps.forEach((d, i) => assert.ok(Math.abs(base.offsets[i] - base.offsets[i + 1] - d) < 0.002, 'drawn at their real size in a housing of 1 inch radius, in the wide view too')); assert.ok(!base.squeezed);
 });

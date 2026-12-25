@@ -30,7 +30,8 @@ export const dotRadius = (c, s, glow) => Math.max(c.size / c.dia, Math.min(c.siz
 const GLIDE = c => c.housing.startsWith('glide'), BOONIE = c => c.housing === 'boonie' || c.housing === 'roti';
 const STRIPES = { boonie: ['#e9ff35', '#76dc0c'], roti: ['#ffec1f', '#74c92c'] };   // yellow, green
 
-const REACH = 30;                                               // inches from eye to sight at full draw
+// reach: inches from eye to sight at full draw. spacing: 'real' pin gaps, or 'wide' ones that are easier to tell apart
+export const RIG = { speed: 300, grains: 400, peep: 4, reach: 30, spacing: 'real' };
 const WALL = { slim: 0.055, hunter: 0.10, target: 0.075, glide1: 0.13, glide2: 0.18, boonie: 0.392, roti: 0.392 };      // housing thickness, in inside radii
 export const PEEP_EDGE = 1.24;                                  // outer edge of the dark peep ring
 const DEG = 180 / Math.PI;
@@ -38,13 +39,23 @@ const DEG = 180 / Math.PI;
 // Everything the shot and the drawing need. Offsets are parts of the housing's inside radius, up is +.
 // view: 1 = the housing covers exactly what a real one does. Smaller shows more of the scene, with
 // targets and pin gaps shrinking together, so aiming stays true.
-export function sightInfo(c, speed, view = 1) {
+const GAP = 0.25, FIT = { real: 0.58, wide: 0.5 };              // in housing radii: the opened up gap, and how far from the middle a pin can sit
+// How far under the middle of the sight the line for a distance lies. t: its arrow angle, past the one for the middle. Between the outer pins
+// everything is opened up alike, so holding between two pins works too. Beyond them it goes on at its true rate.
+const low = (t, span, open) => { const k = Math.max(-span, Math.min(span, t)); return Math.atan(Math.tan(k) * open) + t - k; };
+export const pinLow = (s, i) => low(s.elev[i] - s.mid, s.span, s.open);
+export function sightInfo(c, speed, view = 1, rig = RIG) {
   const n = PINS[c.pins][1], yards = Array.from({ length: n }, (_, i) => c.top + i * c.gap);
   if (n === 1) yards[0] = 20;
-  const elev = yards.map(y => sightElevation(y, speed)), mid = (elev[0] + elev[n - 1]) / 2, half = Math.atan(c.dia / 2 / REACH);
+  const elev = yards.map(y => sightElevation(y, speed)), mid = (elev[0] + elev[n - 1]) / 2, half = Math.atan(c.dia / 2 / rig.reach);
   const spread = Math.max(...elev.map(e => Math.abs(e - mid))) / half;
-  const lens = [1, 2, 4].filter(m => m <= c.lens && (m === 1 || spread * m * view < 0.62)).pop();   // strong lenses would push pins out of view
-  return { n, yards, elev, mid, half, lens, scale: lens * view, offsets: elev.map(e => -Math.tan(e - mid) / Math.tan(half) * lens * view), last: yards[n - 1],
+  const lens = [1, 2, 4].filter(m => m <= c.lens && (m === 1 || spread * m < 0.62)).pop();   // strong lenses would push pins out of view
+  // The wide view shrinks the scene, and the gaps between pins with it, until the dots run together. So the pins are opened up again: to the gaps
+  // they really have in a housing this wide, or further. launchFrom follows, so each one hits at its own distance.
+  const flat = elev.map(e => -Math.tan(e - mid) / Math.tan(half) * lens * view), near = Math.min(...flat.slice(1).map((o, i) => flat[i] - o));
+  const span = Math.abs(elev[n - 1] - mid), most = Math.max(...flat.map(Math.abs)), real = 1 / view, open = n > 1 ? Math.min(rig.spacing === 'wide' ? Math.max(real, GAP / near) : real, FIT[rig.spacing] / most) : 1;
+  const gaps = elev.slice(1).map((e, i) => (Math.tan(e - mid) - Math.tan(elev[i] - mid)) * rig.reach), squeezed = open < real * 0.999;                                    // inches between pins on a real sight
+  return { gaps, squeezed, n, yards, elev, mid, half, lens, scale: lens * view, offsets: elev.map(e => -Math.tan(low(e - mid, span, open)) / Math.tan(half) * lens * view), open, span, last: yards[n - 1],
     fov: 2 * half * DEG, peepRatio: c.fit === 'open' ? 1.3 : 1 + WALL[c.housing] + 0.005 };
 }
 // The whole sight can slide: `dial` is the distance the lowest pin is set for.
@@ -53,12 +64,10 @@ export const launchElevation = (s, dial, speed) => s.mid + sightElevation(dial, 
 // Normally it goes exactly where the pin for this distance is pointing, tilted bow or not.
 // realCant: a tilted bow throws the arrow to the low side, as it does in real life.
 export function launchFrom(s, dial, speed, eye, axis, up, yards, realCant) {
-  const L = launchElevation(s, dial, speed);
-  if (realCant) return launchArrow(eye, axis, up, L, speed);
-  const want = sightElevation(yards, speed), over = s.elev.map(e => L + e - s.mid);          // arrow angle above each pin's line
-  let i = 0; over.forEach((o, k) => { if (Math.abs(o - want) < Math.abs(over[i] - want)) i = k; });
-  axis = norm(axis); const u = norm(add(up, axis, -dot(up, axis))), a = s.elev[i] - s.mid;    // pin i sits this far below the axis
-  return launchArrow(eye, add(axis.map(v => v * Math.cos(a)), u, -Math.sin(a)), [0, 1, 0], over[i], speed);
+  const L = launchElevation(s, dial, speed), want = sightElevation(yards, speed), a = low(want - L, s.span, s.open);   // the line for this distance sits this far below the axis
+  if (realCant) return launchArrow(eye, axis, up, want - a, speed);
+  axis = norm(axis); const u = norm(add(up, axis, -dot(up, axis)));
+  return launchArrow(eye, add(axis.map(v => v * Math.cos(a)), u, -Math.sin(a)), [0, 1, 0], want, speed);
 }
 // Dial that makes the top pin right for `yards`.
 export function dialForTop(s, yards, speed) {
