@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, kitWidth, loadKits, pickKit, vialOf, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, PRESETS, kitWidth, loadKits, pickKit, vialOf, GLOW, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
@@ -93,10 +93,11 @@ const bubble = flat(new THREE.CircleGeometry(VIAL.h * 0.44, 24), { color: '#f8ff
 loadSight().then(ok => { if (ok) { buildSight(); menu.redraw(); } });
 const tri = new THREE.Mesh(new THREE.CircleGeometry(0.1, 3), new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false, depthTest: false, toneMapped: false })); tri.renderOrder = 14; pointer.add(tri); lens.add(pointer);
 lens.position.z = -LENS_D; camera.add(lens);
+const glow = () => cfg.glow ?? (S.sensors ? 'bright' : 'true');   // on the bow the phone is an arm's length away, so the pins light up more
 function buildSight() {
   info = sightInfo(cfg.bow, speed(), viewScale); const edge = info.peepRatio * PEEP_EDGE;           // art covers out to the edge of the peep ring
   art.ctx.clearRect(0, 0, ART, ART);
-  art.ctx.save(); art.ctx.beginPath(); art.ctx.arc(ART / 2, ART / 2, ART / 2, 0, 7); art.ctx.clip(); drawSight(art.ctx, ART / 2, ART / 2, ART / 2 / edge, cfg.bow, info); art.ctx.restore(); art.needsUpdate = true;
+  art.ctx.save(); art.ctx.beginPath(); art.ctx.arc(ART / 2, ART / 2, ART / 2, 0, 7); art.ctx.clip(); drawSight(art.ctx, ART / 2, ART / 2, ART / 2 / edge, cfg.bow, info, { glow: GLOW[glow()] }); art.ctx.restore(); art.needsUpdate = true;
   face2d.scale.setScalar(edge); glass.visible = info.lens > 1; tri.position.set(info.peepRatio * 1.1, 0, 0);
 }
 
@@ -165,7 +166,7 @@ function sightPreview(g, p, tab) {
   const R = 206 / (info.peepRatio * 1.2), x = 262, y = 372; g.save(); g.beginPath(); g.arc(x, y, 212, 0, 7); g.clip();
   const sky = g.createLinearGradient(0, y - 210, 0, y + 210); sky.addColorStop(0, '#9cc7e0'); sky.addColorStop(0.55, '#d8e4d4'); sky.addColorStop(0.56, '#8c9a55'); sky.addColorStop(1, '#5e6c36'); g.fillStyle = sky; g.fillRect(x - 212, y - 212, 424, 424);
   const f = R * 0.2 * info.lens; ['#45b1e6', '#ee3b30', '#fbe62f'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y - info.offsets[0] * R, f * (1 - i * 0.33), 0, 7); g.fill(); });
-  drawSight(g, x, y, R, cfg.bow, info, { bubble: true }); g.restore();
+  drawSight(g, x, y, R, cfg.bow, info, { bubble: true, glow: GLOW[glow()] }); g.restore();
 }
 function opts(p, label, x, y, w, list, key, size = 28) {
   p.text(label, x, y - 12, 26, '#c9c8b8'); const b = w / list.length; list.forEach(([v, t], i) => p.button(t, x + i * b, y, b - 12, 72, () => setBow(key, v), { on: cfg.bow[key] === v, size }));
@@ -200,14 +201,15 @@ function housingScreen(g, p) {
 }
 function settingsScreen(g, p) {
   head(p, 'Settings', homeScreen);
-  let y = 150; const row = (l, opts, key) => { p.text(l, 50, y + 58, 32); const w = 660 / opts.length; opts.forEach(([v, t], i) => p.button(t, 390 + i * w, y, w - 14, 90, () => { cfg[key] = v; saveCfg(); layout(); p.redraw(); }, { on: cfg[key] === v, size: 29 })); y += 108; };
+  let y = 138; const row = (l, opts, key) => { p.text(l, 50, y + 58, 32); const w = 660 / opts.length; opts.forEach(([v, t], i) => p.button(t, 390 + i * w, y, w - 14, 82, () => { cfg[key] = v; saveCfg(); layout(); p.redraw(); }, { on: (key === 'glow' ? glow() : cfg[key]) === v, size: 29 })); y += 95; };
   row('View', [['wide', 'Wide'], ['life', 'Life size'], ['close', 'Close']], 'view');
+  row('Pin glow', [['true', 'True size'], ['bright', 'Bright'], ['max', 'Brightest']], 'glow');
   row('Bow movement', [['real', 'Real'], ['steady', 'Steady'], ['extra', 'Extra steady']], 'steady');
   row('Arrow speed (fps)', [[220, '220'], [280, '280'], [320, '320']], 'speed');
   row('When the bow tilts', [['pin', 'Arrow hits the pin'], ['real', 'Arrow drifts']], 'cant');
   p.text('Release jolt', 50, y + 58, 32); const set = d => { cfg.jolt = Math.max(5, Math.min(100, cfg.jolt + d)); saveCfg(); p.redraw(); };
   p.button('−', 390, y, 110, 95, () => set(-2)); p.text(String(Math.round(cfg.jolt)), 575, y + 62, 42, '#fff', true, 'center'); p.button('+', 650, y, 110, 95, () => set(2));
-  p.para('Lower the jolt if releases are missed. Raise it if arrows fire by themselves. Bow setup picks it for you.', 50, y + 145, 1000, 29);
+  p.para('Lower the jolt if releases are missed. Raise it if arrows fire by themselves. Bow setup picks it for you.', 50, y + 128, 1000, 27);
 }
 function resultScreen(r) {
   return (g, p) => {
@@ -492,7 +494,7 @@ function layout() {
   const w = wide, h = high, tall = h > w; camera.aspect = w / h;
   // Everything on screen shares one scale. Life size: a target looks as big on the phone as the real one
   // would at that distance, with the phone about 30 inches from your eye on the bow.
-  peepPart = Math.max(0.6, Math.min(0.84, Math.max(w, h) / Math.min(w, h) - 1.08));
+  const long1 = Math.max(w, h) / Math.min(w, h); peepPart = Math.max(0.6, S.sensors ? Math.min(0.98, long1 - 1.04) : Math.min(0.84, long1 - 1.08));   // on the bow the sight fills the screen from top to bottom
   const cssInch = matchMedia('(pointer: coarse)').matches ? 152 : 96, ringPx = r => Math.min(w, h) * peepPart / r;
   buildSight(); viewScale = Math.min(1.6, cfg.bow.dia * cssInch / ringPx(info.peepRatio) * { wide: 0.6, life: 1, close: 1.4 }[cfg.view]); buildSight();
   if (S.mode === 'play' || S.mode === 'setup') { const t = Math.tan(info.half) / viewScale * info.peepRatio / peepPart; camera.fov = 2 * Math.atan(tall ? t / camera.aspect : t) * 57.2958; } else camera.fov = tall ? 62 : 42;

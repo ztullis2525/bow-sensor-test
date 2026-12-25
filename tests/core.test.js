@@ -201,3 +201,10 @@ test('ready made sights and the custom build each keep their own settings', () =
   const old = { bow: { housing: 'glide1', pins: 'h3' } }; T.loadKits(old); assert.equal(old.kit, 'glide1');
   for (const k of Object.values(T.PRESETS)) { assert.ok(k.pins.includes(k.bow.pins) && k.sizes.includes(k.bow.size) && k.rings.includes(k.bow.ring)); for (const z of k.sizes) assert.ok(T.PIN_SIZES.includes(z)); }
 });
+test('pin glow never hides which pin size is on, and lit dots never touch', () => {
+  for (const [id, k] of Object.entries(T.PRESETS)) for (const pins of k.pins) for (const gap of [5, 10]) for (const fps of [220, 280, 320]) {
+    const s = T.sightInfo({ ...T.SIGHT_DEFAULT, ...k.bow, pins, gap, dia: T.kitWidth(id, pins) }, fps * 0.3048, 0.4), room = Math.min(...s.offsets.slice(1).map((o, i) => s.offsets[i] - o));
+    for (const g of Object.values(T.GLOW)) for (const size of k.sizes) assert.ok(T.dotRadius({ size, dia: T.kitWidth(id, pins) }, s, g) * 2 <= Math.max(room, size * 2), `${id} ${pins} ${gap}`);
+  }
+  const one = T.sightInfo(T.SIGHT_DEFAULT, 85); for (const g of Object.values(T.GLOW)) assert.ok(T.dotRadius({ size: 0.019, dia: 1.75 }, one, g) > T.dotRadius({ size: 0.010, dia: 1.75 }, one, g) * 1.15);
+});

@@ -23,6 +23,10 @@ export function pickKit(cfg, id) {
   cfg.kit = id; cfg.bow = { ...fresh(cfg.kits[id] || PRESETS[id]?.bow), side, top, gap };
 }
 export const kitWidth = (id, pins) => pins === 'h5' ? 2 : PRESETS[id].bow.dia;                             // five pins need the wide housing, or a slow bow's last pin sinks behind the level
+// Real fiber glows, and the eye sees it bigger than it is. A phone at full draw cannot do that, so the glow is drawn: this much is added
+// around every lit dot, in housing radii. The middle of the dot, which is where the arrow goes, stays put.
+export const GLOW = { true: 0, bright: 0.012, max: 0.021 };
+export const dotRadius = (c, s, glow) => Math.max(c.size / c.dia, Math.min(c.size / c.dia + glow, 0.36 * Math.min(...s.offsets.slice(1).map((o, i) => s.offsets[i] - o))));   // neighbours never touch
 const GLIDE = c => c.housing.startsWith('glide'), BOONIE = c => c.housing === 'boonie' || c.housing === 'roti';
 const STRIPES = { boonie: ['#e9ff35', '#76dc0c'], roti: ['#ffec1f', '#74c92c'] };   // yellow, green
 
@@ -98,21 +102,21 @@ export function drawBubble(g, x, y, R) {
   const q = g.createRadialGradient(0, h * 0.12, h * 0.1, 0, 0, h); q.addColorStop(0, 'rgba(246,255,196,.92)'); q.addColorStop(0.62, 'rgba(226,246,130,.80)'); q.addColorStop(0.82, 'rgba(150,180,30,.80)'); q.addColorStop(0.94, 'rgba(52,68,6,.90)'); q.addColorStop(1, 'rgba(52,68,6,0)');
   g.fillStyle = q; g.beginPath(); g.arc(0, 0, h, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-h * 0.18, -h * 0.5, h * 0.42, h * 0.13, -0.08, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(h * 0.2, h * 0.6, h * 0.3, h * 0.07, 0, 0, 7); g.fill(); g.restore();
 }
-function drawReal(g, x, y, R, c, s, bubble) {
+function drawReal(g, x, y, R, c, s, bubble, glow) {
   const m = c.side === 'right' ? 1 : -1, half = R * REACHES, put = (im, dx = 0, dy = 0, kx = 1, ky = 1, turn = 0) => { g.save(); g.translate(x + dx, y + dy); g.scale(m, 1); g.rotate(turn); g.scale(kx, ky); g.drawImage(im, -half, -half, half * 2, half * 2); g.restore(); };
   g.imageSmoothingQuality = 'high'; const boonie = BOONIE(c), kin = GLIDE(c) ? '_glide' : boonie ? '_boonie' : ''; put(parts[boonie ? 'body_boonie' : `body_${c.housing}`]);
   if (c.housing === 'hunter') { const all = [...new Set(c.colors.slice(0, s.n))]; all.forEach((k, i) => put(tinted('coil', COLORS[k], i / all.length, (i + 1) / all.length))); }
   // pins, trimmed where the housing wall hides them. thin: a finer fiber sits on a finer pin
   const glide = GLIDE(c), own = n => parts[n + kin], thin = c.size / 0.019, pr = c.size / c.dia, vertical = c.pins[0] === 'v', top = s.offsets[0], dia = 1.75 / c.dia;
   g.save(); g.beginPath(); g.arc(x, y, R * 0.995, 0, 7); g.clip();
-  const wide = thin * dia; if (vertical) put(own('post'), 0, -top * R, wide, 1); else s.offsets.forEach(o => put(own('arm'), 0, -o * R, 1, wide, boonie ? -Math.atan(o * 0.9) : 0));   // on that one the pins fan out towards the wall
+  const wide = thin * dia * (1 + glow * (vertical ? 15 : 36)); if (vertical) put(own('post'), 0, -top * R, wide, 1); else s.offsets.forEach(o => put(own('arm'), 0, -o * R, 1, wide, boonie ? -Math.atan(o * 0.9) : 0));   // on that one the pins fan out towards the wall
   if (boonie && !vertical) { g.fillStyle = 'rgba(14,15,16,.8)'; g.fillRect(x - R * 0.0022, y - R, R * 0.0044, R * 2); }   // a fine wire runs down past the pin tips
   if (glide) put(parts[vertical ? 'cart_glide2v' : c.housing === 'glide1' ? 'cart_glide1' : 'cart_glide2h']);   // the cartridge the pins are fixed in
   // the end of each fiber, set in its black sleeve: the strand itself runs inside the metal, out of sight, so only its end shows
-  const lit = s.offsets.map((o, i) => [o, c.colors[i], pr]); if (c.housing === 'glide1' && !vertical) lit.push([-0.612, c.colors[0], 0.0065]);   // that one has a small fifth dot low in the frame
+  const lit = s.offsets.map((o, i) => [o, c.colors[i], dotRadius(c, s, glow)]); if (c.housing === 'glide1' && !vertical) lit.push([-0.612, c.colors[0], 0.0065]);   // that one has a small fifth dot low in the frame
   lit.forEach(([o, name, size], i) => { const col = COLORS[name], dy = y - o * R, q = size * R, disc = (k, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, dy, q * k, 0, 7); g.fill(); };
-    if (vertical && i && !kin) disc(1.42, '#17181a'); const glow = g.createRadialGradient(x, dy, q, x, dy, q * 1.7); glow.addColorStop(0, col + '38'); glow.addColorStop(1, col + '00'); disc(1.7, glow); disc(1.12, '#08090a');
-    const f = g.createRadialGradient(x, dy, 0, x, dy, q); f.addColorStop(0, shade(col, 0.3)); f.addColorStop(0.6, shade(col, 0.1)); f.addColorStop(0.88, col); f.addColorStop(1, shade(col, -0.5)); disc(1, f); });
+    if (vertical && i && !kin) disc(1.42, '#17181a'); const spread = glow ? 2.1 : 1.7, halo = g.createRadialGradient(x, dy, q, x, dy, q * spread); halo.addColorStop(0, col + (glow ? '70' : '38')); halo.addColorStop(1, col + '00'); disc(spread, halo); disc(1.12, '#08090a');
+    const f = g.createRadialGradient(x, dy, 0, x, dy, q); f.addColorStop(0, shade(col, glow ? 0.6 : 0.3)); f.addColorStop(0.6, shade(col, glow ? 0.2 : 0.1)); f.addColorStop(0.88, col); f.addColorStop(1, shade(col, -0.5)); disc(1, f); });
   put(own('level')); if (bubble) { const v = vialOf(c); drawBubble(g, x, y - v.y * R, R * v.h / VIAL.h); } g.restore();
   const under = g.createRadialGradient(x, y, R * 0.955, x, y, R); under.addColorStop(0, 'rgba(0,0,0,0)'); under.addColorStop(1, 'rgba(0,0,0,.4)'); g.fillStyle = under; ringPath(g, x, y, R, R * 0.95); g.fill();
   put(boonie && c.ring === 'striped' ? striped(c.housing) : tinted(glide ? `ring_${c.housing}` : 'ring' + kin, RINGS[c.ring]));
@@ -124,8 +128,8 @@ function drawPeep(g, x, y, R, s) { // the peep closes right around the housing, 
 }
 
 // Draws the sight centred at x,y with inside radius R pixels. withPeep adds the dark peep ring.
-export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } = {}) {
-  if (parts.all) { g.save(); drawReal(g, x, y, R, c, s, bubble); if (withPeep) drawPeep(g, x, y, R, s); g.restore(); return; }   // below: a plain drawing until the pictures are here
+export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false, glow = 0 } = {}) {
+  if (parts.all) { g.save(); drawReal(g, x, y, R, c, s, bubble, glow); if (withPeep) drawPeep(g, x, y, R, s); g.restore(); return; }   // below: a plain drawing until the pictures are here
   const m = c.side === 'right' ? 1 : -1, P = (a, b) => [x + a * R * m, y - b * R];
   g.save(); g.lineCap = 'round';
   const wall = WALL[c.housing], ring = c.ring === 'black' ? null : RINGS[c.ring];
