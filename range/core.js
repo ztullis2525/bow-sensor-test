@@ -232,13 +232,13 @@ export const SCENES = {
 export const TURN = 0.38;
 export function makeCourse(id, count, seed) {
   const c = COURSES[id], R = rng([...id].reduce((a, q) => a * 31 + q.charCodeAt(0) | 0, 7)), stake = rng(seed), out = [], pick = l => l[Math.floor(R() * l.length)], D = Math.PI / 180;
-  let prev = '', last = '', extra = 0; const used = new Set();
+  let prev = '', last = '', extra = c.trail ? 0 : Object.keys(COURSES).indexOf(id); const used = new Set();
   for (let i = 0; i < count; i++) {
     let yards = Math.round(c.min + R() ** (c.trail ? 1.9 : 1) * (c.max - c.min)), animal, scene, name;
     if (c.trail && (i === count - 1 || i % 5 === 2)) { // the famous ones: the long elk, the last big one, and the very close little ones
       [animal, yards] = i === count - 1 ? ['moose', 101] : extra++ === 0 ? ['elk', 88] : [pick(have(['coyote', 'turkey', 'raccoon', 'fox', 'woodchuck', 'javelina'])), Math.round(4 + R() * 5)];
       scene = yards > 60 ? 'meadow' : 'timber'; name = yards === 101 ? 'Moose at 101' : yards === 88 ? 'The long elk' : 'Up close';
-    } else if (i % 5 === 2) { // novelty shots, like the prize shots at the real thing
+    } else if (!c.trail && i % 10 === 4 && i < Math.floor(count / 10) * 10) { // one novelty shot in every ten targets, like the prize shots at the real thing
       animal = extra++ % 2 ? 'bomb' : 'steel'; scene = animal === 'steel' ? 'timber' : !c.scenes || c.scenes.includes('slope') ? 'slope' : 'meadow'; name = animal === 'steel' ? 'Novelty: steel buck' : 'Novelty: long bomb';
       yards = Math.round(animal === 'steel' ? Math.max(c.min, Math.min(c.max, 25 + R() * 20)) : c.max * (0.84 + R() * 0.1));
     } else {

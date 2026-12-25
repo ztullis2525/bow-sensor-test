@@ -107,7 +107,7 @@ test('courses: every shot type fits its course, and the famous shots are there',
     for (const s of l) { assert.ok(K.SCENES[s.scene], `${id}: no scene`); assert.ok(s.animal && s.name); assert.ok(!c.scenes || c.scenes.includes(s.scene)); }
     const end = l.at(-1);
     if (c.trail) { assert.equal(end.animal, 'moose'); assert.equal(end.yards, 101); assert.ok(l.some(s => s.animal === 'elk' && s.yards === 88)); assert.ok(!l.some(s => s.animal === 'steel' || s.animal === 'bomb')); }
-    else { assert.equal(end.animal, c.end ?? 'moose'); assert.ok(end.yards >= c.max * 0.8); assert.equal(l[2].animal, 'steel'); }
+    else { assert.equal(end.animal, c.end ?? 'moose'); assert.ok(end.yards >= c.max * 0.8); }
     for (const s of l) if (s.animal !== 'steel' && s.animal !== 'bomb') { assert.ok(HERD[s.animal], `${id}: ${s.animal} has no picture`); if (s !== end && s.name !== 'Up close') assert.ok(K.fair(s.animal, s.yards) || K.fair(s.animal, Math.round(s.yards * 0.9 - 1)) || K.fair(s.animal, Math.round(s.yards * 1.1 + 1)), `${id}: ${s.animal} at ${s.yards}`); }
   }
 });
@@ -163,4 +163,8 @@ test('target pictures can be read when the web host passes them on from another 
 
 test('every course has its scenery painted beforehand', () => {
   for (const n of ['trees', 'plants', ...Object.keys(K.COURSES)]) assert.ok(readFileSync(new URL(`../range/scenery/${n}.webp`, import.meta.url)).length > 20000, n);
+});
+
+test('one novelty shot for every ten targets, never more', () => {
+  for (const [id, c] of Object.entries(K.COURSES)) for (const [n, want] of [[5, 0], [10, 1], [25, 2]]) assert.equal(K.makeCourse(id, n, 3).filter(s => s.animal === 'steel' || s.animal === 'bomb').length, c.trail ? 0 : want, `${id} ${n}`);
 });

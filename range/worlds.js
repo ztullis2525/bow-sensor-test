@@ -133,8 +133,9 @@ export function makeHall(stage = false) {
 // Side view of an animal for the score card. Returns a function mapping metres to pixels.
 export function drawAnimal(g, an, x, y, w, h) {
   const B = an.box, top = Math.max(B.max.y, ...an.thin.map(t => t.b[1])), s = Math.min(w / (B.max.x - B.min.x), h / (top - B.min.y)) * 0.92;
-  const ox = x + w / 2 - (B.max.x + B.min.x) / 2 * s, oy = y + h - 6, P = (a, b) => [ox + a * s, oy - b * s];
+  const ox = x + w / 2 - (B.max.x + B.min.x) / 2 * s, oy = y + h - 6 + B.min.y * s, P = (a, b) => [ox + a * s, oy - b * s];
   if (an.im) { const [a, b] = P(B.min.x, B.max.y); g.drawImage(an.im, a, b, (B.max.x - B.min.x) * s, (B.max.y - B.min.y) * s); }
+  else if (an.id === 'bomb') { const [a, b] = P(B.min.x, B.max.y), d = (B.max.x - B.min.x) * s; g.save(); g.beginPath(); g.arc(a + d / 2, b + d / 2, d / 2, 0, 7); g.clip(); g.drawImage(an.maps[0].image, a, b, d, d); g.restore(); return P; }
   else {
     const p = an.geo.attributes.position, ix = an.geo.index;
   g.fillStyle = g.strokeStyle = '#8c7a5c'; g.lineWidth = 1.5;
