@@ -20,8 +20,8 @@ def mat(name, color, rough, metal=0.0, coat=0.0, trans=0.0, ior=1.45, emit=0.0, 
         t.links.new(n.outputs[0], bp.inputs['Height']); t.links.new(bp.outputs[0], i['Normal'])
         r = t.nodes.new('ShaderNodeMapRange'); r.inputs['To Min'].default_value = rough * 0.8; r.inputs['To Max'].default_value = min(1, rough * 1.3); t.links.new(n.outputs[0], r.inputs[0]); t.links.new(r.outputs[0], i['Roughness'])
     return m
-black = mat('anodised', (.066, .068, .073), .36, 1, coat=.25, bump=('turned', 160, .004)); bead = mat('blasted', (.056, .058, .062), .46, 1, coat=.15, bump=('noise', 170, .005)); dark = mat('bore', (.010, .010, .011), .75, 0, bump=('noise', 200, .001)); steel = mat('steel', (.33, .33, .34), .28, 1); paint = mat('marks', (.75, .75, .72), .6)
-glow = mat('ring', (.86, .86, .86), .33, 0, coat=.6, emit=.12, sub=.3); fiber = mat('fiber', (.88, .88, .88), .15, 0, coat=1, emit=.14); glass = mat('glass', (1, 1, 1), .0, 0, trans=1, ior=1.49); fluid = mat('fluid', (.50, .90, .015), .05, 0, coat=1, emit=.22); ink = mat('ink', (.004, .004, .004), .4); air = mat('air', (.93, 1, .72), .05, 0, coat=1, emit=.30)
+black = mat('anodised', (.066, .068, .073), .36, 1, coat=.25, bump=('turned', 160, .004)); bead = mat('blasted', (.056, .058, .062), .46, 1, coat=.15, bump=('noise', 420, .0014)); dark = mat('bore', (.010, .010, .011), .75, 0, bump=('noise', 200, .001)); steel = mat('steel', (.33, .33, .34), .28, 1); paint = mat('marks', (.75, .75, .72), .6)
+glow = mat('ring', (.86, .86, .86), .33, 0, coat=.6, emit=.05, sub=.3); fiber = mat('fiber', (.88, .88, .88), .15, 0, coat=1, emit=.05); glass = mat('glass', (1, 1, 1), .0, 0, trans=1, ior=1.49); fluid = mat('fluid', (.50, .90, .015), .05, 0, coat=1, emit=.22); ink = mat('ink', (.004, .004, .004), .4)
 
 def add(name, verts, faces, m, smooth=True, bevel=0):
     me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update(); o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); me.materials.append(m)
@@ -53,7 +53,7 @@ for k, w in WALL.items():
 layers['ring'] = [lathe('ring', [(1.0, -.06), (.999, .004), (1.003, .014), (1.010, .021), (1.018, .024), (1.026, .021), (1.033, .014), (1.037, .004), (1.036, -.06)], glow)]
 coil = []
 for q in range(4):   # the fiber lies in the groove round the top of the housing
-    R = 1.0547 + q * .0088; n = 220; a0, a1 = math.radians(36 - q * .6), math.radians(144 + q * .6); r = .0043; v = []; f = []
+    R = 1.0547 + q * .0088; n = 220; a0, a1 = math.radians(36 - q * .6), math.radians(144 + q * .6); r = .0040; v = []; f = []
     for i in range(n + 1):
         a = a0 + (a1 - a0) * i / n; dip = -.02 * max(0, 1 - min(i, n - i) / 6)
         v += [((R + r * math.cos(t)) * math.cos(a), (R + r * math.cos(t)) * math.sin(a), -.016 + dip + r * math.sin(t)) for t in [j / 12 * 2 * math.pi for j in range(12)]]
@@ -66,12 +66,11 @@ def seat(y0, y1, z0, z1, m, name, bevel=0):
     ys = [y0 + (y1 - y0) * i / 24 for i in range(25)]; v = [(s * chord(y), y, z) for y in ys for s, z in ((-1, z0), (1, z0), (1, z1), (-1, z1))]
     f = [(i * 4 + a, i * 4 + (a + 1) % 4, i * 4 + 4 + (a + 1) % 4, i * 4 + 4 + a) for i in range(24) for a in range(4)] + [(3, 2, 1, 0), (96, 97, 98, 99)]; return add(name, v, f, m, False, bevel)
 lv = [seat(-.991, VY - VH / 2 - .004, -.34, -.03, bead, 'seat', .006), seat(VY + VH / 2 + .003, VY + VH / 2 + .026, -.34, -.03, bead, 'lip', .006), seat(VY - VH / 2 - .01, VY + VH / 2 + .01, -.34, -.22, dark, 'back')]
-e = half + .03;   # its ends run into the wall; the app trims it to the circle
+e = half + .14;   # its ends run into the wall; the app trims it to the circle
 lv += [rod('fluid', -e, e, VY, -.10, VH * .39, fluid), rod('vial', -e - .012, e + .012, VY, -.10, VH * .5, glass)]
 lv += [lathe('line', [(VH * .505, -.003), (VH * .515, -.003), (VH * .515, .003), (VH * .505, .003)], ink, 64) for _ in (0, 1)]
 for o, x in zip(lv[-2:], (-VH * 1.12, VH * 1.12)): o.rotation_euler = (0, math.pi / 2, 0); o.location = (x, VY, -.10); o.scale = (1, 1, 2.0)
 layers['level'] = lv
-b = add('bubble', *(lambda n, m: ([(VH * .60 * math.sin(math.pi * i / m) * math.cos(2 * math.pi * j / n), VY + .008 + VH * .33 * math.cos(math.pi * i / m), -.05 + .02 * math.sin(math.pi * i / m) * math.sin(2 * math.pi * j / n)) for i in range(m + 1) for j in range(n)], [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(m) for j in range(n)]))(48, 24), air); layers['bubble'] = [b]
 # pins, for a .019 fiber: the app moves and thins them. tip at the middle of the picture
 T = .019 / 1.75
 def post(prof, m):   # flat blade with softened edges: (y, half width, half depth)
@@ -93,7 +92,7 @@ for name, objs in layers.items():
     # neighbours stay in the scene, unseen, so every part still catches their shadows and reflections
     body = layers[name] if name.startswith('body_') else keep; near = set(body) | set(layers['ring']) | set(layers['level'])
     for l in layers.values():
-        for o in l: o.hide_render = not (o in objs or (o in near and name not in ('post', 'arm', 'bubble'))); o.visible_camera = o in objs
+        for o in l: o.hide_render = not (o in objs or (o in near and name not in ('post', 'arm'))); o.visible_camera = o in objs
     for o in objs: o.hide_render = False; o.visible_camera = True
     if name.startswith('body_'):
         for o in layers['ring'] + layers['level']: o.visible_camera = False

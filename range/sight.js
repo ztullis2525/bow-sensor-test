@@ -59,14 +59,19 @@ export const VIAL = { y: -0.82, w: 1.04, h: 0.115 };            // level, in hou
 
 // Pictures of the sight's parts, rendered as real metal, glass and plastic in daylight by tools/bake-sight.py. Each one reaches 1.4 inside
 // radii from its middle. The ring and the wound fiber are white there and take their color here.
-const PARTS = ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'bubble', 'post', 'arm'], REACHES = 1.4, parts = {}, tints = {};
+const PARTS = ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'post', 'arm'], REACHES = 1.4, parts = {}, tints = {};
 export const loadSight = () => Promise.all(PARTS.map(async n => { const r = await fetch(new URL(`./sight/${n}.webp`, import.meta.url)); if (!r.ok) throw new Error(n); parts[n] = await createImageBitmap(await r.blob()); })).then(() => { parts.all = true; return true; }, e => { console.warn('sight pictures', e.message); return false; });
-export const sightPart = n => parts.all ? parts[n] : null;
 function tinted(n, color, from = 0, to = 1) {   // from, to: the share of the wound fiber that has this color, across its width
   const key = n + color + from; if (tints[key]) return tints[key]; const im = parts[n], c = document.createElement('canvas'), w = c.width = im.width; c.height = im.height; const g = c.getContext('2d'), u = w / 2 / REACHES, band = r => (1.0503 + r * 0.0352) * u;
   g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.fillRect(0, 0, w, w); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.16; g.drawImage(im, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
   if (to - from < 1) { g.beginPath(); g.arc(w / 2, w / 2, band(to), 0, 7); g.arc(w / 2, w / 2, band(from), 7, 0, true); g.fill(); }
   return tints[key] = c;
+}
+// air in the dyed fluid: clear in the middle, dark where its edge bends the light, with the sky shining on top
+export function drawBubble(g, x, y, R) {
+  const h = VIAL.h * R * 0.36, w = h * 1.75; g.save(); g.translate(x, y - h * 0.12); g.scale(w / h, 1);
+  const q = g.createRadialGradient(0, h * 0.12, h * 0.1, 0, 0, h); q.addColorStop(0, 'rgba(246,255,196,.92)'); q.addColorStop(0.62, 'rgba(226,246,130,.80)'); q.addColorStop(0.82, 'rgba(150,180,30,.80)'); q.addColorStop(0.94, 'rgba(52,68,6,.90)'); q.addColorStop(1, 'rgba(52,68,6,0)');
+  g.fillStyle = q; g.beginPath(); g.arc(0, 0, h, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-h * 0.18, -h * 0.5, h * 0.42, h * 0.13, -0.08, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(h * 0.2, h * 0.6, h * 0.3, h * 0.07, 0, 0, 7); g.fill(); g.restore();
 }
 function drawReal(g, x, y, R, c, s, bubble) {
   const m = c.side === 'right' ? 1 : -1, half = R * REACHES, put = (im, dx = 0, dy = 0, kx = 1, ky = 1) => { g.save(); g.translate(x + dx, y + dy); g.scale(m * kx, ky); g.drawImage(im, -half, -half, half * 2, half * 2); g.restore(); };
@@ -81,7 +86,7 @@ function drawReal(g, x, y, R, c, s, bubble) {
     const glow = g.createRadialGradient(dx, dy, q * 0.6, dx, dy, q * 2); glow.addColorStop(0, col + '66'); glow.addColorStop(1, col + '00'); g.fillStyle = glow; g.beginPath(); g.arc(dx, dy, q * 2, 0, 7); g.fill();
     g.fillStyle = '#0b0c0d'; g.beginPath(); g.arc(dx, dy, q * 1.16, 0, 7); g.fill();   // the end of the fiber: brightest in the middle, darker where it meets the metal
     const f = g.createRadialGradient(dx - q * 0.15, dy - q * 0.2, 0, dx, dy, q); f.addColorStop(0, shade(col, 0.72)); f.addColorStop(0.45, shade(col, 0.18)); f.addColorStop(0.85, col); f.addColorStop(1, shade(col, -0.45)); g.fillStyle = f; g.beginPath(); g.arc(dx, dy, q, 0, 7); g.fill(); });
-  put(parts.level); if (bubble) put(parts.bubble); g.restore();
+  put(parts.level); if (bubble) drawBubble(g, x, y - VIAL.y * R, R); g.restore();
   const under = g.createRadialGradient(x, y, R * 0.955, x, y, R); under.addColorStop(0, 'rgba(0,0,0,0)'); under.addColorStop(1, 'rgba(0,0,0,.4)'); g.fillStyle = under; ringPath(g, x, y, R, R * 0.95); g.fill();
   put(tinted('ring', RINGS[c.ring]));
   if (s.lens > 1) { const q = g.createLinearGradient(x - R, y - R, x + R * 0.4, y + R * 0.4); q.addColorStop(0.12, 'rgba(210,230,255,.20)'); q.addColorStop(0.42, 'rgba(210,230,255,0)'); g.fillStyle = q; g.beginPath(); g.arc(x, y, R * 0.985, 0, 7); g.fill(); }

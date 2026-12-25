@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
-import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, sightPart } from './sight.js';
+import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight, loadSight, drawBubble } from './sight.js';
 import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { isSpot, download } from './photo.js';
 import { makeStation, prepare, fetchScenery, sceneryReady, useRenderer } from './mountain.js';
@@ -89,8 +89,8 @@ let info, viewScale = 0.5; const speed = () => cfg.speed * FPS;
 const flat = (geo, o, order) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ fog: false, depthTest: false, transparent: true, toneMapped: false, ...o })); m.renderOrder = order; lens.add(m); return m; };
 const glass = flat(new THREE.CircleGeometry(1, 96), { map: rtLens.texture, toneMapped: true }, 11), face2d = flat(new THREE.PlaneGeometry(2, 2), { map: art }, 12);
 const bubble = flat(new THREE.CircleGeometry(VIAL.h * 0.44, 24), { color: '#f8ffd6', opacity: 0.92 }, 13); bubble.scale.x = 1.3;
-loadSight().then(ok => { if (!ok) return; const t = canvasTex(256, 128, g => g.drawImage(sightPart('bubble'), ...bubbleCut(sightPart('bubble').width), 0, 0, 256, 128)); bubble.geometry.dispose(); bubble.geometry = new THREE.PlaneGeometry(VIAL.h * 2, VIAL.h); bubble.scale.x = 1; bubble.material.map = t; bubble.material.color.set('#fff'); bubble.material.opacity = 1; bubble.material.needsUpdate = true; buildSight(); menu.redraw(); });
-const bubbleCut = w => [(1.4 - VIAL.h) / 2.8 * w, (1.4 - VIAL.y - VIAL.h / 2) / 2.8 * w, VIAL.h * 2 / 2.8 * w, VIAL.h / 2.8 * w];
+{ const t = canvasTex(256, 128, g => drawBubble(g, 128, 64, 128 / VIAL.h)); bubble.geometry.dispose(); bubble.geometry = new THREE.PlaneGeometry(VIAL.h * 2, VIAL.h); bubble.scale.x = 1; Object.assign(bubble.material, { map: t, opacity: 1 }).color.set('#fff'); }
+loadSight().then(ok => { if (ok) { buildSight(); menu.redraw(); } });
 const tri = new THREE.Mesh(new THREE.CircleGeometry(0.1, 3), new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false, depthTest: false, toneMapped: false })); tri.renderOrder = 14; pointer.add(tri); lens.add(pointer);
 lens.position.z = -LENS_D; camera.add(lens);
 function buildSight() {
