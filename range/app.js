@@ -10,7 +10,7 @@ const FPS = 0.3048;
 // ---------- saved settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } };
-const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null, turn: 90 });
+const cfg = load('fulldraw.cfg', { jolt: 25, speed: 280, sight: 'auto', cant: 'pin', view: 'wide', steady: 'steady', cal: null });
 cfg.bow = { ...SIGHT_DEFAULT, ...cfg.bow, colors: [...(cfg.bow?.colors || SIGHT_DEFAULT.colors)] };
 const best = load('fulldraw.best', {});
 const saveCfg = () => save('fulldraw.cfg', cfg);
@@ -356,9 +356,21 @@ function learned() {
 // ---------- phone sensors ----------
 const fusion = new K.AimFusion(); let yaw0 = 0, view = null, lastMotion = 0, motions = 0;
 const upAt = turn => { const a = ((screen.orientation?.angle ?? window.orientation ?? 0) + turn) * Math.PI / 180; return [Math.sin(a), Math.cos(a), 0]; }, screenUp = () => upAt(turned);
-// The picture is always horizontal. If the phone will not rotate it, use gravity to see which way up it is.
-function rightWayUp() { if (turned && K.dot(K.qrot(K.qinv(fusion.q), [0, 1, 0]), upAt(-turned)) > 0.5) { cfg.turn = -turned; saveCfg(); view = null; layout(); } }
-function rawAim() { return { d: K.qrot(fusion.q, cfg.cal?.dir || [0, 0, -1]), u: K.qrot(fusion.q, cfg.cal?.up || screenUp()) }; }
+// Upright phone, upright picture; sideways phone, sideways picture. Normally the phone does this itself. If its
+// auto-rotate is off, gravity says how it is held and the app turns its own picture.
+let held = null, newHeld = null, heldSince = 0;           // held: which way is up on the phone, [x, y], once it is clear
+function gravityWay() { if (!fusion.q) return null; const u = K.qrot(K.qinv(fusion.q), [0, 1, 0]); return Math.abs(u[0]) > 0.8 ? [Math.sign(u[0]), 0] : Math.abs(u[1]) > 0.8 ? [0, Math.sign(u[1])] : null; }
+function watchTilt(now) {
+  const way = gravityWay();
+  if (!way || String(way) === String(held)) { newHeld = null; return; }
+  if (String(way) !== String(newHeld)) { newHeld = way; heldSince = now; } else if (now - heldSince > 0.6) { held = way; newHeld = null; layout(); }   // a moment's wait lets the phone go first
+}
+function turnNeeded() {
+  if (!held || !matchMedia('(pointer: coarse)').matches || !!held[0] === innerWidth > innerHeight) return 0;
+  return K.dot([...held, 0], upAt(90)) > 0 ? 90 : -90;
+}
+// the bow setup only counts while the phone is held the way it was set up
+function rawAim() { const c = cfg.cal && K.dot(cfg.cal.up, screenUp()) > 0.5 ? cfg.cal : null; return { d: K.qrot(fusion.q, c?.dir || [0, 0, -1]), u: K.qrot(fusion.q, c?.up || screenUp()) }; }
 const spin = (v, a) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], -v[0] * Math.sin(a) + v[2] * Math.cos(a)];
 // A phone does not know which way the target is, only which way is up. Turn the scene so the target is
 // in front. Left alone if it is already close, and never perfectly centered, so aiming stays your job.
@@ -374,7 +386,7 @@ function onMotion(e) {
   const r = e.rotationRate, a = e.acceleration, g = e.accelerationIncludingGravity;
   if (a?.x == null && g?.x == null) return; motions++;
   if (!fusion.step(r?.alpha != null ? [r.alpha, r.beta, r.gamma] : null, dt)) return;
-  if (!S.sensors) return; rightWayUp();
+  watchTilt(now); if (!S.sensors) return;
   const acc = a?.x != null ? Math.hypot(a.x, a.y, a.z) : Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
   const n = rawAim(), d = V3(spin(n.d, yaw0)), u = V3(spin(n.u, yaw0));
   const calm = cfg.steady === 'real' ? 0 : cfg.steady === 'extra' ? 2 : 1;
@@ -392,7 +404,6 @@ async function startSensors() {
   addEventListener('deviceorientation', onAngles); addEventListener('devicemotion', onMotion);
   for (let i = 0; i < 20 && !(motions > 2 && fusion.q); i++) await new Promise(r => setTimeout(r, 100));
   if (motions > 2 && fusion.q) return '';
-  removeEventListener('deviceorientation', onAngles); removeEventListener('devicemotion', onMotion);
   if (!ok) return 'Motion access was not allowed. Reload the page and allow it, or play by touch.';
   return motions ? 'This phone has no gyroscope, so it cannot aim. You can still play by touch.' : 'No motion sensors found. Open this page on the phone on your bow, or play by touch.';
 }
@@ -422,9 +433,9 @@ function updateTouch(now) {
 
 // ---------- screen layout ----------
 let peepPart = 0.9;                                     // width of the peep opening as a part of the screen's short side
-let turned = 0, wide = innerWidth, high = innerHeight;  // turned: degrees the app turns its own picture on an upright phone screen
+let turned = 0, wide = innerWidth, high = innerHeight;  // turned: degrees the app turns its own picture when the phone does not
 function layout() {
-  const old = turned; turned = innerHeight > innerWidth && matchMedia('(pointer: coarse)').matches ? cfg.turn : 0; if (turned !== old) { view = null; det.reset(); }
+  const old = turned; turned = turnNeeded(); if (turned !== old) { view = null; det.reset(); }
   [wide, high] = turned ? [innerHeight, innerWidth] : [innerWidth, innerHeight];
   Object.assign($('app').style, { width: `${wide}px`, height: `${high}px`, transform: turned === 90 ? `translate(${innerWidth}px, 0) rotate(90deg)` : turned ? `translate(0, ${innerHeight}px) rotate(-90deg)` : 'none' });
   const w = wide, h = high, tall = h > w; camera.aspect = w / h;
@@ -442,7 +453,8 @@ function layout() {
   tall ? place(hud, side, 0, -H / 2 + side / 2 + m * 3) : place(hud, side, W / 2 - side / 2 - m, 0);
   place(menu, Math.min(W * 0.96, H * 0.94 * menu.w / menu.h), 0, 0);
 }
-addEventListener('resize', layout); screen.orientation?.addEventListener?.('change', layout);
+const rotated = () => { held = gravityWay(); newHeld = null; view = null; layout(); };   // the phone turned the page itself
+addEventListener('resize', rotated); screen.orientation?.addEventListener?.('change', rotated);
 
 // ---------- frame ----------
 // Smoothness comes first: if frames run slow, give up a little sharpness, then some grass.
@@ -478,10 +490,12 @@ let lock; const stayOn = async () => { try { lock = await navigator.wakeLock?.re
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.mode !== 'home') { stayOn(); det.reset(); } });
 async function enter() {
   sound.on(); stayOn(); $('home').hidden = true; $('bar').style.display = 'flex';
-  try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* fine without */ }
+  try { await document.documentElement.requestFullscreen?.(); } catch { /* fine without */ }
   layout(); openMenu(homeScreen);
 }
 $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; const err = await startSensors(); $('msg').textContent = err; if (!err) { S.sensors = true; enter(); } };
+// phones that need no permission can follow the tilt from the start
+if (!window.DeviceMotionEvent?.requestPermission) { addEventListener('deviceorientation', onAngles); addEventListener('devicemotion', onMotion); }
 $('flat').onclick = () => { S.sensors = false; enter(); };
 requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
 if (new URLSearchParams(location.search).has('debug')) window.__fd = { get turned() { return turned; }, gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };
