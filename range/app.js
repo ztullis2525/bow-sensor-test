@@ -476,4 +476,5 @@ async function enter() {
 }
 $('bow').onclick = async () => { $('msg').textContent = 'Starting sensors…'; const err = await startSensors(); $('msg').textContent = err; if (!err) { S.sensors = true; enter(); } };
 $('flat').onclick = () => { S.sensors = false; enter(); };
+requestAnimationFrame(() => { $('msg').textContent = ''; $('bow').disabled = $('flat').disabled = false; });
 if (new URLSearchParams(location.search).has('debug')) window.__fd = { gl: renderer, S, cfg, det, K, fusion, touch, get info() { return info; }, pinScreen, housingScreen, buildSight, begin, Indoor, Course, openMenu, homeScreen, settingsScreen, courseScreen, indoorScreen, startSetup, face, get yaw0() { return yaw0; }, get world() { return world; } };

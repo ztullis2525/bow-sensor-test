@@ -10,13 +10,14 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#14170f;color:var(--ink);font:17px/1.5 system-ui,sans-serif}
 canvas{display:block;touch-action:none}
-#home{position:fixed;inset:0;display:grid;align-content:center;padding:24px max(24px,7vw);overflow:auto;background:linear-gradient(90deg,rgba(12,14,9,.94),rgba(12,14,9,.72) 55%,rgba(12,14,9,.2))}
+#home{position:fixed;inset:0;display:grid;align-content:center;padding:24px max(24px,7vw);overflow:auto;background:linear-gradient(90deg,rgba(12,14,9,.95),rgba(12,14,9,.86) 60%,rgba(12,14,9,.45))}
 #home>div{max-width:540px}
 h1{font:900 clamp(44px,8vw,84px)/.95 "Arial Black",system-ui,sans-serif;letter-spacing:-.03em;margin:0 0 14px}
 p{margin:0 0 14px;color:var(--dim)}
 .row{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}
 button{font:700 18px system-ui,sans-serif;min-height:54px;padding:0 24px;border-radius:8px;border:2px solid #69705a;background:#23291b;color:var(--ink);cursor:pointer}
 #bow{background:var(--hot);border-color:var(--hot);color:#1d0c00}
+button:disabled{opacity:.45}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #msg{min-height:1.5em;color:#ffc48f}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:6px 16px;display:none;justify-content:space-between;align-items:end;gap:12px;pointer-events:none;font-size:15px;text-shadow:0 1px 3px #000}
@@ -28,11 +29,12 @@ small{color:#a5a693;font-size:14px}
 <div id="home"><div>
   <h1>Full Draw</h1>
   <p>Mount your phone on your training bow, then shoot an indoor 3-spot tournament or a 25-target mountain course. Move the bow to aim. Your release fires the arrow.</p>
-  <div class="row"><button id="bow">Use my bow</button><button id="flat">Play by touch</button></div>
-  <p id="msg" role="status"></p>
+  <div class="row"><button id="bow" disabled>Use my bow</button><button id="flat" disabled>Play by touch</button></div>
+  <p id="msg" role="status">Loading…</p>
   <small>For a training bow that is made to be released without an arrow. Never release a real bow this way: it can break and hurt you. Check that the phone is locked in tight.</small>
 </div></div>
 <div id="bar"><span id="tip"></span></div>
 <script type="module" src="app.js"></script>
+<script>setTimeout(()=>{const b=document.getElementById('flat');if(b.disabled)document.getElementById('msg').textContent='Still loading. If this stays, check your connection and reload the page.'},20000)</script>
 </body>
 </html>
