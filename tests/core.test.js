@@ -154,3 +154,9 @@ test('tilted bow: arrow still lands where the pin points, within 3 mm; realistic
     });
   }
 });
+
+test('target pictures can be read when the web host passes them on from another address, and nothing waits for ever', () => {
+  const s = readFileSync(new URL('../range/animals.js', import.meta.url), 'utf8');
+  assert.ok(s.indexOf("im.crossOrigin = 'anonymous'") > 0 && s.indexOf("im.crossOrigin = 'anonymous'") < s.indexOf('im.src ='), 'crossOrigin must be set before src');
+  assert.match(s, /Promise\.race\(\[first, wait\(6000\)\]\)/);
+});

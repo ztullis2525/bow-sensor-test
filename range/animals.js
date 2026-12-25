@@ -39,12 +39,18 @@ const NOVELTY = {
 };
 
 // ---------- foam animals ----------
-// Pictures are fetched before a course starts, so nothing has to load between shots.
-const photos = {};
-const picture1 = (url, again = 1) => new Promise(done => { const im = new Image(); im.onload = () => done(im); im.onerror = () => again ? picture1(url, 0).then(done) : done(null); im.src = new URL(url, import.meta.url).href; });
-const fetchPhoto = id => photos[id] ??= Promise.all(['', '_n', '_g'].map(k => picture1(`./foam/${id}${k}.webp`))).then(([im, nm, gm]) => { if (im && nm && gm) Object.assign(photos[id], { im, nm, gm }); else delete photos[id]; });
-// The round starts once the first few are here; the rest follow two at a time while you shoot.
-export const loadTargets = async ids => { const l = [...new Set(ids)].filter(id => HERD[id]), rest = async () => { for (let i = 3; i < l.length; i += 2) await Promise.all(l.slice(i, i + 2).map(fetchPhoto)); }; await Promise.all(l.slice(0, 3).map(fetchPhoto)); rest(); };
+// A target is ready once its paint and its shape are here (about 100 KB). The carving is a bigger picture and is put on as soon as it lands.
+const photos = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+// crossOrigin: some web hosts pass pictures on from a second address, and without it the browser will not let us read the shape.
+const picture1 = (url, again = 1) => new Promise(done => { const im = new Image(), end = ok => { clearTimeout(late); im.onload = im.onerror = null; ok ? done(im) : again ? picture1(url, 0).then(done) : done(null); }, late = setTimeout(end, 9000, false); im.crossOrigin = 'anonymous'; im.onload = () => end(true); im.onerror = () => end(false); im.src = new URL(url, import.meta.url).href; });
+const fetchPhoto = id => { if (!HERD[id]) return Promise.resolve(); if (photos[id]) return photos[id].ready; const o = photos[id] = {}, get = k => picture1(`./foam/${id}${k}.webp`);
+  o.ready = Promise.all([get(''), get('_g')]).then(([im, gm]) => { if (im && gm) Object.assign(o, { im, gm }); else delete photos[id]; });
+  o.carved = get('_n').then(nm => { o.nm = nm; if (nm) o.carve?.(nm); }); return o.ready; };
+// Get one target ahead of time, while the player is still choosing
+export const preload = id => { fetchPhoto(id); };
+// The round starts as soon as the first target is here, and never waits more than six seconds. The rest follow while you shoot.
+export const loadTargets = async ids => { const l = [...new Set(ids)], first = fetchPhoto(l[0]).then(() => Promise.race([photos[l[0]]?.carved, wait(1200)])); await Promise.race([first, wait(6000)]);
+  (async () => { for (const id of l.slice(1)) { await fetchPhoto(id); await photos[id]?.carved; } })(); };
 export const targetReady = id => !HERD[id] || !!photos[id]?.im;
 
 // How far each point is from the edge of the cut-out, in metres (minus = on the board)
@@ -65,16 +71,18 @@ let grainMap; const grain = () => { if (grainMap) return grainMap; const n = 256
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4, q = v => Math.max(0, Math.min(255, 128 + v * 90)); px[k] = q(at(x - 1, y) - at(x + 1, y)); px[k + 1] = q(at(x, y - 1) - at(x, y + 1)); px[k + 2] = q(at(x, y) * 0.9 + 0.55); px[k + 3] = 255; }
   grainMap = new THREE.DataTexture(px, n, n); grainMap.wrapS = grainMap.wrapT = THREE.RepeatWrapping; grainMap.minFilter = THREE.LinearMipmapLinearFilter; grainMap.magFilter = THREE.LinearFilter; grainMap.generateMipmaps = true; grainMap.anisotropy = 4; grainMap.needsUpdate = true; return grainMap; };
 // The body: a front and a back swollen out from the outline. The slope of every bit of carving comes from the second picture.
-function photoTarget(id, { im, nm, gm }) {
+function photoTarget(id, photo) {
+  const { im, gm } = photo;
   const t = HERD[id], h = t.h, w = h * t.w, edge = outline(im, w, h), x = (t.v[0] - 0.5) * w, y = t.v[1] * h, v = { x, y, r8: t.r, r10: t.r * 0.58, r12: t.r * 0.27 };
   // the third picture is the shape itself: how far each part sits towards you (near leg, far leg, antlers), and how thick it is
   const long = Math.max(w, h), nx = gm.width - 1, ny = gm.height - 1, c = document.createElement('canvas'); c.width = nx + 1; c.height = ny + 1; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(gm, 0, 0);
   const px = g.getImageData(0, 0, nx + 1, ny + 1).data, read = (i, j, k) => px[(Math.max(0, Math.min(ny, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))) * 4 + k], fat = (i, j) => read(i, j, 1) / 255 * t.z * h, off = (i, j) => (read(i, j, 0) - 128) / 127 * t.o * h, X = i => (i / nx - 0.5) * w, Y = j => (1 - j / ny) * h;
   const blend = f => (a, b) => { const u = (a / w + 0.5) * nx, q = (1 - b / h) * ny, i = Math.floor(u), j = Math.floor(q), s = u - i, r = q - j; return (f(i, j) * (1 - s) + f(i + 1, j) * s) * (1 - r) + (f(i, j + 1) * (1 - s) + f(i + 1, j + 1) * s) * r; }, depth = blend(fat), mid = blend(off); v.z = mid(x, y) + depth(x, y);
   // the slope picture holds left-right above up-down, both in grey, so neither is blurred by the picture's colour compression: put them in red and green
-  const sc = document.createElement('canvas'); sc.width = nm.width; sc.height = nm.height / 2; const sg = sc.getContext('2d'), tint = (row, color) => { const q = document.createElement('canvas'); q.width = sc.width; q.height = sc.height; const u = q.getContext('2d'); u.drawImage(nm, 0, -row * sc.height); u.globalCompositeOperation = 'multiply'; u.fillStyle = color; u.fillRect(0, 0, q.width, q.height); return q; };
-  sg.drawImage(tint(0, '#f00'), 0, 0); sg.globalCompositeOperation = 'lighter'; sg.drawImage(tint(1, '#0f0'), 0, 0);
-  const map = new THREE.Texture(im), slope = new THREE.Texture(sc), eyes = [0, 1].map(i => { const e = t.e[i]; return e ? new THREE.Vector3((e[0] - 0.5) * w, (1 - e[1]) * h, e[2] * h) : new THREE.Vector3(9, 99, 0.01); }); map.colorSpace = THREE.SRGBColorSpace; for (const q of [map, slope]) { q.anisotropy = 8; q.needsUpdate = true; }
+  const sc0 = document.createElement('canvas'); sc0.width = sc0.height = 4; const g0 = sc0.getContext('2d'); g0.fillStyle = 'rgb(128,128,0)'; g0.fillRect(0, 0, 4, 4); const slope = new THREE.Texture(sc0);
+  photo.carve = nm => { const sc = document.createElement('canvas'); sc.width = nm.width; sc.height = nm.height / 2; const sg = sc.getContext('2d'), tint = (row, color) => { const q = document.createElement('canvas'); q.width = sc.width; q.height = sc.height; const u = q.getContext('2d'); u.drawImage(nm, 0, -row * sc.height); u.globalCompositeOperation = 'multiply'; u.fillStyle = color; u.fillRect(0, 0, q.width, q.height); return q; };
+    sg.drawImage(tint(0, '#f00'), 0, 0); sg.globalCompositeOperation = 'lighter'; sg.drawImage(tint(1, '#0f0'), 0, 0); slope.dispose(); slope.image = sc; slope.needsUpdate = true; };
+  const map = new THREE.Texture(im), eyes = [0, 1].map(i => { const e = t.e[i]; return e ? new THREE.Vector3((e[0] - 0.5) * w, (1 - e[1]) * h, e[2] * h) : new THREE.Vector3(9, 99, 0.01); }); map.colorSpace = THREE.SRGBColorSpace; for (const q of [map, slope]) { q.anisotropy = 8; q.needsUpdate = true; } if (photo.nm) photo.carve(photo.nm);
   const sheet = side => { const p = [], uv = [], ix = [], three = [], id = new Map(), at = (i, j) => { const k = j * (nx + 1) + i; if (!id.has(k)) { id.set(k, p.length / 3); let x = X(i), y = Y(j), o = edge(x, y), ux = 0, uy = 0; const cell = long / 190, rim = o > -cell * 0.5;
         if (o > -cell * 1.5) { const want = rim ? -long / 600 : -cell * 1.05, x0 = x, y0 = y; for (let n = 0; n < 5; n++) { const q = long / 200, gx = edge(x + q, y) - edge(x - q, y), gy = edge(x, y + q) - edge(x, y - q), l = Math.hypot(gx, gy); if (l < q * 0.25) break; ux = gx / l; uy = gy / l; x -= ux * (o - want); y -= uy * (o - want); o = edge(x, y); if (Math.abs(o - want) < long / 2500) break; }
           if (!rim && (Math.abs(o - want) > cell * 0.3 || Math.hypot(x - x0, y - y0) > cell)) { x = x0; y = y0; } }   // the outer row is pulled onto the outline, so front and back meet, and the next row to an even distance inside it, so the edge is smooth from any angle
@@ -102,8 +110,8 @@ const cache = {}, order = [], KEEP = 3;
 export function getAnimal(id) {
   if (order.includes(id)) order.splice(order.indexOf(id), 1); order.push(id);
   if (cache[id]) return cache[id];
-  while (order.length > KEEP) { const o = order.shift(); cache[o].maps.forEach(m => m.dispose()); cache[o].group.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }); delete cache[o]; }
-  if (photos[id]?.im) return cache[id] = photoTarget(id, photos[id]);
+  while (order.length > KEEP) { const o = order.shift(); if (photos[o]) photos[o].carve = null; cache[o].maps.forEach(m => m.dispose()); cache[o].group.traverse(m => { m.geometry?.dispose(); m.material?.dispose(); }); delete cache[o]; }
+  if (photos[id]?.im) try { return cache[id] = photoTarget(id, photos[id]); } catch (e) { console.error(e); }
   const n = (NOVELTY[id] ?? NOVELTY.steel)(), group = new THREE.Group(); group.add(...n.parts); n.geo.computeBoundingBox(); group.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });   // a photo that would not load is replaced by the steel buck
   return cache[id] = { id, name: NOVELTY[id] ? NAMES[id] : NAMES.steel, maps: n.maps, group, geo: n.geo, thin: [], sdf: n.sdf, vital: n.v, box: n.geo.boundingBox, steel: n.steel };
 }

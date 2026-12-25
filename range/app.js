@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.min.js';
 import * as K from './core.js';
 import { PINS, PIN_SIZES, COLORS, RINGS, HOUSINGS, SIGHT_DEFAULT, VIAL, PEEP_EDGE, sightInfo, launchFrom, dialForTop, autoDial, drawSight } from './sight.js';
-import { getAnimal, loadTargets, targetReady, RINGS as FOAM_RINGS } from './animals.js';
+import { getAnimal, loadTargets, preload, targetReady, RINGS as FOAM_RINGS } from './animals.js';
 import { makeStation, prepare, useRenderer } from './mountain.js';
 import { makeHall, dispose, canvasTex, drawFace, drawAnimal, mark, FONT } from './worlds.js';
 
@@ -142,6 +142,7 @@ function indoorScreen(g, p) {
 }
 const pick = { course: 'warmup', count: 10 };
 function courseScreen(g, p) {
+  preload(K.makeCourse(pick.course, pick.count, 1)[0].animal);
   head(p, 'Mountain 3D course', homeScreen);
   Object.entries(K.COURSES).forEach(([id, c], i) => p.button(c.name, 50 + i % 5 * 202, 130 + Math.floor(i / 5) * 112, 192, 102, () => { pick.course = id; p.redraw(); }, { sub: `${c.min} to ${c.max} yd`, on: pick.course === id, size: 24 }));
   const c = K.COURSES[pick.course]; p.text(c.about, 50, 392, 30, '#f4f1e6');
@@ -208,7 +209,7 @@ function begin(r) {
   if (!r.list) { S.round = r; r.start(); return play(); }
   waiting = r; const go = () => { if (waiting !== r) return; waiting = null; S.round = r; r.start(); play(); };
   openMenu((g, p) => { head(p, 'Setting out the targets', (g, p) => { waiting = null; courseScreen(g, p); }); p.text('One moment.', 50, 240, 40, '#f4f1e6'); });
-  return loadTargets(r.list.map(s => s.animal)).then(go);
+  return loadTargets(r.list.map(s => s.animal)).then(go).catch(e => { console.error(e); waiting = null; openMenu((g, p) => { head(p, 'That did not start', homeScreen); p.text('Check your signal, then try again.', 50, 240, 40, '#f4f1e6'); p.button('Try again', 50, 320, 1000, 110, () => begin(r.again()), { size: 38 }); }); });
 }
 let waiting = null;
 function play() {
