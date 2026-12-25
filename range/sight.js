@@ -57,8 +57,43 @@ const ringPath = (g, x, y, r1, r0) => { g.beginPath(); g.arc(x, y, r1, 0, 7); g.
 
 export const VIAL = { y: -0.82, w: 1.04, h: 0.115 };            // level, in housing radii: it runs from wall to wall
 
+// Pictures of the sight's parts, rendered as real metal, glass and plastic in daylight by tools/bake-sight.py. Each one reaches 1.4 inside
+// radii from its middle. The ring and the wound fiber are white there and take their color here.
+const PARTS = ['body_slim', 'body_hunter', 'body_target', 'ring', 'coil', 'level', 'bubble', 'post', 'arm'], REACHES = 1.4, parts = {}, tints = {};
+export const loadSight = () => Promise.all(PARTS.map(async n => { const r = await fetch(new URL(`./sight/${n}.webp`, import.meta.url)); if (!r.ok) throw new Error(n); parts[n] = await createImageBitmap(await r.blob()); })).then(() => { parts.all = true; return true; }, e => { console.warn('sight pictures', e.message); return false; });
+export const sightPart = n => parts.all ? parts[n] : null;
+function tinted(n, color, from = 0, to = 1) {   // from, to: the share of the wound fiber that has this color, across its width
+  const key = n + color + from; if (tints[key]) return tints[key]; const im = parts[n], c = document.createElement('canvas'), w = c.width = im.width; c.height = im.height; const g = c.getContext('2d'), u = w / 2 / REACHES, band = r => (1.0503 + r * 0.0352) * u;
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.fillRect(0, 0, w, w); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.16; g.drawImage(im, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+  if (to - from < 1) { g.beginPath(); g.arc(w / 2, w / 2, band(to), 0, 7); g.arc(w / 2, w / 2, band(from), 7, 0, true); g.fill(); }
+  return tints[key] = c;
+}
+function drawReal(g, x, y, R, c, s, bubble) {
+  const m = c.side === 'right' ? 1 : -1, half = R * REACHES, put = (im, dx = 0, dy = 0, kx = 1, ky = 1) => { g.save(); g.translate(x + dx, y + dy); g.scale(m * kx, ky); g.drawImage(im, -half, -half, half * 2, half * 2); g.restore(); };
+  g.imageSmoothingQuality = 'high'; put(parts[`body_${c.housing}`]);
+  if (c.housing === 'hunter') { const all = [...new Set(c.colors.slice(0, s.n))]; all.forEach((k, i) => put(tinted('coil', COLORS[k], i / all.length, (i + 1) / all.length))); }
+  // pins, trimmed where the housing wall hides them. thin: a finer fiber sits on a finer pin
+  const thin = c.size / PIN_SIZES[0], pr = c.size / c.dia, vertical = c.pins[0] === 'v', top = s.offsets[0], dia = 1.75 / c.dia;
+  g.save(); g.beginPath(); g.arc(x, y, R * 0.995, 0, 7); g.clip();
+  if (vertical) put(parts.post, 0, -top * R, thin * dia, 1); else s.offsets.forEach(o => put(parts.arm, 0, -o * R, 1, thin * dia));
+  s.offsets.forEach((o, i) => { const col = COLORS[c.colors[i]], dx = x, dy = y - o * R, q = pr * R;
+    if (!vertical) { const end = Math.sqrt(1 - o * o) - 0.02, line = (w, k, up) => { g.strokeStyle = k; g.lineWidth = Math.max(0.8, w); g.beginPath(); g.moveTo(x + 0.3 * R * m, dy - up); g.lineTo(x + end * R * m, dy - up); g.stroke(); }; line(q * 1.5, shade(col, -0.45), 0); line(q * 1.0, col, q * 0.12); line(q * 0.3, shade(col, 0.6), q * 0.4); }   // the fiber runs along the pin
+    const glow = g.createRadialGradient(dx, dy, q * 0.6, dx, dy, q * 2); glow.addColorStop(0, col + '66'); glow.addColorStop(1, col + '00'); g.fillStyle = glow; g.beginPath(); g.arc(dx, dy, q * 2, 0, 7); g.fill();
+    g.fillStyle = '#0b0c0d'; g.beginPath(); g.arc(dx, dy, q * 1.16, 0, 7); g.fill();   // the end of the fiber: brightest in the middle, darker where it meets the metal
+    const f = g.createRadialGradient(dx - q * 0.15, dy - q * 0.2, 0, dx, dy, q); f.addColorStop(0, shade(col, 0.72)); f.addColorStop(0.45, shade(col, 0.18)); f.addColorStop(0.85, col); f.addColorStop(1, shade(col, -0.45)); g.fillStyle = f; g.beginPath(); g.arc(dx, dy, q, 0, 7); g.fill(); });
+  put(parts.level); if (bubble) put(parts.bubble); g.restore();
+  const under = g.createRadialGradient(x, y, R * 0.955, x, y, R); under.addColorStop(0, 'rgba(0,0,0,0)'); under.addColorStop(1, 'rgba(0,0,0,.4)'); g.fillStyle = under; ringPath(g, x, y, R, R * 0.95); g.fill();
+  put(tinted('ring', RINGS[c.ring]));
+  if (s.lens > 1) { const q = g.createLinearGradient(x - R, y - R, x + R * 0.4, y + R * 0.4); q.addColorStop(0.12, 'rgba(210,230,255,.20)'); q.addColorStop(0.42, 'rgba(210,230,255,0)'); g.fillStyle = q; g.beginPath(); g.arc(x, y, R * 0.985, 0, 7); g.fill(); }
+}
+function drawPeep(g, x, y, R, s) { // the peep closes right around the housing, slightly out of focus like the real thing
+  const a = s.peepRatio * R, b = a * PEEP_EDGE, q = g.createRadialGradient(x, y, a * 0.985, x, y, b), at = r => (r - 0.985) / (PEEP_EDGE - 0.985);
+  [[0.985, 'rgba(6,7,7,0)'], [1.005, 'rgba(6,7,7,.8)'], [1.02, 'rgba(6,7,7,1)'], [1.14, 'rgba(11,12,12,1)'], [PEEP_EDGE, 'rgba(6,7,7,0)']].forEach(([r, c]) => q.addColorStop(at(r), c)); g.fillStyle = q; ringPath(g, x, y, b, a * 0.98); g.fill();
+}
+
 // Draws the sight centred at x,y with inside radius R pixels. withPeep adds the dark peep ring.
 export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } = {}) {
+  if (parts.all) { g.save(); drawReal(g, x, y, R, c, s, bubble); if (withPeep) drawPeep(g, x, y, R, s); g.restore(); return; }   // below: a plain drawing until the pictures are here
   const m = c.side === 'right' ? 1 : -1, P = (a, b) => [x + a * R * m, y - b * R];
   g.save(); g.lineCap = 'round';
   const wall = WALL[c.housing], ring = c.ring === 'black' ? null : RINGS[c.ring];
@@ -114,11 +149,8 @@ export function drawSight(g, x, y, R, c, s, { withPeep = true, bubble = false } 
   g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(x - vw * 0.86, vy - vh * 0.34, vw * 1.72, vh * 0.09);
   g.restore();
   if (bubble) { g.fillStyle = 'rgba(248,255,214,.9)'; g.beginPath(); g.ellipse(x, vy, vh * 0.55, vh * 0.4, 0, 0, 7); g.fill(); g.strokeStyle = '#4a5f08'; g.lineWidth = R * 0.006; g.stroke(); }
-  g.fillStyle = '#111'; for (const k of [-1, 1]) g.fillRect(x + k * vh * 0.68 - R * 0.006, vy - vh / 2, R * 0.012, vh);
+  g.fillStyle = '#111'; for (const k of [-1, 1]) g.fillRect(x + k * vh * 1.12 - R * 0.006, vy - vh / 2, R * 0.012, vh);
 
-  if (withPeep) { // the peep closes right around the housing, slightly out of focus like the real thing
-    const a = s.peepRatio * R, b = a * PEEP_EDGE, q = g.createRadialGradient(x, y, a * 0.985, x, y, b), at = r => (r - 0.985) / (PEEP_EDGE - 0.985);
-    [[0.985, 'rgba(6,7,7,0)'], [1.005, 'rgba(6,7,7,.8)'], [1.02, 'rgba(6,7,7,1)'], [1.14, 'rgba(11,12,12,1)'], [PEEP_EDGE, 'rgba(6,7,7,0)']].forEach(([r, c]) => q.addColorStop(at(r), c)); g.fillStyle = q; ringPath(g, x, y, b, a * 0.98); g.fill();
-  }
+  if (withPeep) drawPeep(g, x, y, R, s);
   g.restore();
 }

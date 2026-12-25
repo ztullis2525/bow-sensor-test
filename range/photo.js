@@ -7,34 +7,46 @@ import { groundHeight, rng } from './core.js';
 import { getAnimal, hitAnimal } from './animals.js';
 
 const KEEP = 3, EYE = 1.6;   // KEEP: same number in tools/bake-photos.py
-const files = {}, ready = {}, busy = {}, names = k => k === 'tufts' ? ['tufts'] : [k, `${k}_b`, `${k}_c`];
+const files = {}, ready = {}, busy = {}, names = k => k === 'tufts' ? ['tufts'] : k.endsWith('_c') ? [k] : [k, `${k}_b`];
 const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
 // the small files are kept; the big unpacked pictures only for the target in play and the next one
 const file = n => files[n] ??= (async () => { for (let go = 0; go < 2; go++) try { const r = await wait(fetch(new URL(`./photo/${n}.webp`, import.meta.url)), 9000); if (r.ok) return await wait(r.blob(), 15000); } catch { /* try once more */ } delete files[n]; throw new Error(n); })();
 const unpack = async n => createImageBitmap(await file(n), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 export const isSpot = k => k in SPOTS;
 export const spotReady = k => !!ready[k] && !!ready.tufts;
-export const download = k => Promise.all(names(k).map(file)).then(() => true, () => false);
-export const fetchSpot = async k => { for (const n of ['tufts', k]) if (!ready[n]) await (busy[n] ??= Promise.all(names(n).map(unpack)).then(l => { ready[n] = l; }, e => console.warn('photo', n, e)).finally(() => { delete busy[n]; }));
-  const old = Object.keys(ready).filter(n => n !== 'tufts' && n !== k && n !== inUse); while (old.length > 1) { const n = old.shift(); ready[n].forEach(b => b.close()); delete ready[n]; } };
+// the sharp picture of the lane is the biggest file. It follows on its own, so a round never waits for it; small phones go without
+const roomy = !(globalThis.navigator?.deviceMemory < 3);
+export const download = k => Promise.all([...names(k), ...(roomy ? [`${k}_c`] : [])].map(file)).then(() => true, () => false);
+const get = n => ready[n] ? Promise.resolve() : busy[n] ??= Promise.all(names(n).map(unpack)).then(l => { ready[n] = l; }, e => console.warn('photo', n, e.message)).finally(() => { delete busy[n]; });
+const drop = n => { ready[n]?.forEach(b => b.close()); delete ready[n]; };
+export const fetchSpot = async k => {
+  await Promise.all([get('tufts'), get(k)]); if (roomy && ready[k]) get(`${k}_c`).then(() => sharpen?.(k));
+  Object.keys(ready).filter(n => n !== 'tufts' && !n.startsWith(k) && !(inUse && n.startsWith(inUse))).forEach(drop);
+};
+let sharpen = null;
 let inUse = null, sharp = 8; export const setSharp = n => { sharp = n; };
 const texture = (im, wrap) => { const t = new THREE.Texture(im); t.flipY = false; t.premultiplyAlpha = false; t.anisotropy = sharp; t.minFilter = THREE.LinearMipmapLinearFilter; if (wrap) t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
 
 // what the photograph shows in a direction: all round, sharper towards the target, sharpest along the lane
-const LOOKUP = `uniform sampler2D all, wide, lane; varying vec3 vRay;
+const LOOKUP = `uniform sampler2D all, wide, lane; uniform float mid, sharp; varying vec3 vRay;
   float inside(vec2 p) { vec2 q = min(p, 1.0 - p); return smoothstep(0.0, 0.05, min(q.x, q.y)); }
   vec3 photo() { vec3 d = normalize(vRay); float az = degrees(atan(d.x, -d.z)), el = degrees(asin(clamp(d.y, -1.0, 1.0)));
-    vec2 a = vec2(az / 360.0 + 0.5, (90.0 - el) / 180.0), b = vec2(az / 110.0 + 0.5, (24.0 - el) / 54.0), c = vec2(az / 44.0 + 0.5, (10.0 - el) / 26.0); float kb = inside(b), kc = inside(c);
+    vec2 a = vec2(az / 360.0 + 0.5, (90.0 - el) / 180.0), b = vec2(az / 100.0 + 0.5, (24.0 - el) / 50.0), c = vec2(az / 34.0 + 0.5, (mid + 10.0 - el) / 20.0); float kb = inside(b), kc = inside(c) * sharp;
     vec2 dx = dFdx(a), dy = dFdy(a); dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5);
-    vec3 v = kb < 1.0 ? textureGrad(all, a, dx, dy).rgb : vec3(0.0); vec3 vb = textureGrad(wide, b, dx * vec2(360.0 / 110.0, 180.0 / 54.0), dy * vec2(360.0 / 110.0, 180.0 / 54.0)).rgb, vc = textureGrad(lane, c, dx * vec2(360.0 / 44.0, 180.0 / 26.0), dy * vec2(360.0 / 44.0, 180.0 / 26.0)).rgb;
-    return pow(mix(mix(v, vb, kb), vc, kc), vec3(2.2)) * ${KEEP.toFixed(1)}; }`;
+    vec3 v = kb < 1.0 ? textureGrad(all, a, dx, dy).rgb : vec3(0.0); vec3 vb = textureGrad(wide, b, dx * vec2(3.6, 3.6), dy * vec2(3.6, 3.6)).rgb; vec2 cx = dx * vec2(360.0 / 34.0, 9.0), cy = dy * vec2(360.0 / 34.0, 9.0);
+    v = mix(v, vb, kb); if (kc > 0.0) { vec3 vc = textureGrad(lane, c, cx, cy).rgb;
+      // closer than the photograph can go, as in the binoculars: ground looks alike at every size, so its own pattern, made small, gives the finest detail
+      float near = 1.0 - smoothstep(0.16, 0.5, length(cy) * 2400.0); if (near > 0.0) { vec2 q = c * vec2(6.0, 5.0), f = abs(fract(q * 0.5) * 2.0 - 1.0) * vec2(0.5, 0.22) + vec2(0.25, 0.72); float fine = dot(textureGrad(lane, f, cx * 3.0, cy * 1.1).rgb, vec3(0.33)), soft = dot(textureLod(lane, f, 5.0).rgb, vec3(0.33)); vc *= mix(1.0, clamp(fine / max(soft, 0.02), 0.6, 1.5), near * 0.55 * (1.0 - smoothstep(0.75, 0.88, dot(vc, vec3(0.33))))); }
+      v = mix(v, vc, kc); }
+    v = pow(v, vec3(2.2)) * ${(KEEP / (KEEP + 0.4)).toFixed(5)}; return 0.4 * v / (1.0 - v); }`;
 const RAY = `vRay = (modelMatrix * vec4(position, 1.0)).xyz - vec3(0.0, ${EYE}, 0.0);`, END = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 
 export function makePhotoStation(st) {
   const k = inUse = st.look, spot = SPOTS[k], g = new THREE.Group(), R = rng(st.seed + st.yards), run = st.run, hgt = (x, z) => groundHeight(st, x, z), V = a => new THREE.Vector3(...a), col = a => new THREE.Color().setRGB(...a);
-  const maps = ready[k].map((im, i) => texture(im, i === 0)), tuftMap = texture(ready.tufts[0]), an = getAnimal(st.animal), photo = { all: { value: maps[0] }, wide: { value: maps[1] }, lane: { value: maps[2] } };
+  const maps = ready[k].map((im, i) => texture(im, i === 0)), tuftMap = texture(ready.tufts[0]), an = getAnimal(st.animal), blank = new THREE.DataTexture(new Uint8Array(4), 1, 1), photo = { all: { value: maps[0] }, wide: { value: maps[1] }, lane: { value: blank }, mid: { value: spot.mid }, sharp: { value: 0 } }, time = { value: 0 }; let gone = false;
+  const lane = () => { const im = ready[`${k}_c`]?.[0]; if (gone || !im || photo.sharp.value) return; const t = texture(im); maps.push(t); photo.lane.value = t; photo.sharp.value = 1; }; sharpen = n => n === k && lane(); lane();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 48, 24), new THREE.ShaderMaterial({ uniforms: photo, side: THREE.BackSide, depthWrite: false, vertexShader: `varying vec3 vRay; void main() { ${RAY} gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: `${LOOKUP}\nvoid main() { gl_FragColor = vec4(photo(), 1.0);\n${END} }` }));
-  sky.position.y = EYE; sky.renderOrder = 10; sky.frustumCulled = false; g.add(sky); sky.material.addEventListener('dispose', () => { maps.forEach(t => t.dispose()); tuftMap.dispose(); });
+  sky.position.y = EYE; sky.renderOrder = 10; sky.frustumCulled = false; g.add(sky); sky.material.addEventListener('dispose', () => { gone = true; maps.forEach(t => t.dispose()); blank.dispose(); tuftMap.dispose(); });
 
   // the target
   const long = an.box.max.x - an.box.min.x, tall = an.box.max.y - an.box.min.y;
@@ -50,23 +62,26 @@ export function makePhotoStation(st) {
   // the ground round its feet: the same photograph again, darker where the target keeps the sun off
   const cast = Math.min(6, tall * Math.hypot(dir.x, dir.z) / Math.max(0.2, dir.y)), w = size * 0.8 + cast + 0.8, geo = new THREE.PlaneGeometry(w * 2, w * 2, 40, 40).rotateX(-Math.PI / 2).translate(0, 0, -run), p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, hgt(p.getX(i), p.getZ(i)) + 0.01);
   const shade = spot.up.map((u, i) => Math.max(spot.tufts ? 0.45 : 0.3, u * SKY / (u * SKY + spot.sun[i] * SUN * Math.max(0.05, dir.y)))), cs = Math.cos(holder.rotation.y), sn = Math.sin(holder.rotation.y);
-  const inPhoto = (m, more, pixel) => { m.fog = false; m.onBeforeCompile = q => { Object.assign(q.uniforms, photo, more, { shade: { value: V(shade) } }); q.vertexShader = q.vertexShader.replace('void main() {', `varying vec3 vRay; varying vec3 vAt; ${pixel.vary ?? ''} void main() { ${RAY} vAt = (modelMatrix * vec4(position, 1.0)).xyz; ${pixel.set ?? ''}`); q.fragmentShader = q.fragmentShader.replace('void main() {', `${LOOKUP}\nuniform vec3 shade; varying vec3 vAt; ${pixel.vary ?? ''} ${pixel.use ?? ''}\nvoid main() {`).replace(/gl_FragColor = vec4\(\s*color,[^;]*;/, `vec3 light = mix(shade, vec3(1.0), getShadowMask()); ${pixel.main}`); }; m.customProgramCacheKey = () => pixel.main; return m; };
+  const inPhoto = (m, more, pixel) => { m.fog = false; m.onBeforeCompile = q => { Object.assign(q.uniforms, photo, more, { shade: { value: V(shade) } }); q.vertexShader = q.vertexShader.replace('void main() {', `varying vec3 vRay; varying vec3 vAt; ${pixel.vary ?? ''} ${pixel.head ?? ''} void main() { ${RAY} vAt = (modelMatrix * vec4(position, 1.0)).xyz; ${pixel.set ?? ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${pixel.move ?? ''}`); q.fragmentShader = q.fragmentShader.replace('void main() {', `${LOOKUP}\nuniform vec3 shade; varying vec3 vAt; ${pixel.vary ?? ''} ${pixel.use ?? ''}\nvoid main() {`).replace(/gl_FragColor = vec4\(\s*color,[^;]*;/, `vec3 light = mix(shade, vec3(1.0), getShadowMask()); ${pixel.main}`); }; m.customProgramCacheKey = () => pixel.main; return m; };
   const land = new THREE.Mesh(geo, inPhoto(new THREE.ShadowMaterial({ transparent: false }), { foot: { value: new THREE.Vector4(-cs, sn, long * 0.42, size * 0.2) }, centre: { value: V([0, 0, -run]) } }, { use: 'uniform vec4 foot; uniform vec3 centre;', main: `vec2 o = vAt.xz - centre.xz; o = vec2(dot(o, foot.xy), dot(o, vec2(foot.y, -foot.x))) / foot.zw; gl_FragColor = vec4(photo() * light * (1.0 - 0.42 * exp(-dot(o, o))), 1.0);` }));
   land.receiveShadow = true; land.renderOrder = 9; g.add(land);
 
   // grass over its feet, in the colours the photograph has right there
   if (spot.tufts) {
-    const n = 40 + Math.round(long * 60), pos = [], uv = [], idx = [], low = tall < 0.6, face = new THREE.Vector3(run, 0, 0).normalize();
-    const list = Array.from({ length: n }, (_, i) => { const u = (R() - 0.5) * long * 1.15, v = (R() ** 1.4 - 0.28) * (0.35 + size * 0.22); return { x: u * cs + v * 0.2, z: -run - u * sn + v, h: (low ? 0.1 : 0.27) * (0.7 + R() * 0.8), cell: [0, 4, 2, 3, 4, 4, 5, 7][i % 8] }; }).sort((a, b) => a.z - b.z);
+    const n = 40 + Math.round(long * 60), more = 420, pos = [], uv = [], idx = [], low = tall < 0.6, face = new THREE.Vector3(run, 0, 0).normalize();
+    const list = Array.from({ length: n }, (_, i) => { const u = (R() - 0.5) * long * 1.15, v = (R() ** 1.4 - 0.28) * (0.35 + size * 0.22); return { x: u * cs + v * 0.2, z: -run - u * sn + v, h: (low ? 0.1 : 0.27) * (0.7 + R() * 0.8), cell: [0, 4, 2, 3, 4, 4, 5, 7][i % 8] }; });
+    // and scattered round about, thinning out, so there is something real and moving near the target
+    for (let i = 0; i < more; i++) { const a = R() * 6.283, q = size * 0.6 + R() ** 0.7 * 9, x = Math.cos(a) * q, z = -run + Math.sin(a) * q * 1.3; if (Math.abs(x) < size * 0.8 && z > -run) continue; list.push({ x, z, h: (low ? 0.16 : 0.3) * (0.6 + R() * 0.9), cell: Math.floor(R() * 8), thin: 1 - q / 11 }); }
+    list.sort((a, b) => a.z - b.z);
     for (const t of list) { const y = hgt(t.x, t.z) - t.h * 0.05, o = pos.length / 3, f = R() < 0.5, cu = t.cell % 4 / 4, cv = (t.cell >> 2) / 2; for (const [a, b] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) { pos.push(t.x + face.x * a * t.h, y + b * t.h, t.z); uv.push(cu + ((f ? -a : a) * 0.98 + 0.5) / 4, cv + (0.985 - b * 0.97) / 2); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
-    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); q.setIndex(idx);
-    const blades = new THREE.Mesh(q, inPhoto(new THREE.ShadowMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }), { tufts: { value: tuftMap } }, { vary: 'varying vec2 vTuft;', set: 'vTuft = uv;', use: 'uniform sampler2D tufts;', main: 'vec4 t = texture2D(tufts, vTuft); if (t.a < 0.02) discard; gl_FragColor = vec4(photo() * mix(light, vec3(1.0), 0.35) * (0.2 + 1.7 * t.r), min(1.0, t.a * 2.2));' }));
+    const q = new THREE.BufferGeometry(); q.setAttribute('sway', new THREE.Float32BufferAttribute(list.flatMap(t => [0, 0, 1, 1].flatMap(b => [b * t.h * 0.16, t.x * 0.7 + t.z * 0.4, t.thin ?? 1])), 3)); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); q.setIndex(idx);
+    const blades = new THREE.Mesh(q, inPhoto(new THREE.ShadowMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }), { tufts: { value: tuftMap }, time }, { vary: 'varying vec2 vTuft; varying float vThin;', head: 'attribute vec3 sway; uniform float time;', move: 'transformed.x += sway.x * (sin(time * 1.7 + sway.y) + 0.6 * sin(time * 3.9 + sway.y * 2.3));', set: 'vTuft = uv; vThin = sway.z;', use: 'uniform sampler2D tufts;', main: 'vec4 t = texture2D(tufts, vTuft); if (t.a < 0.02) discard; gl_FragColor = vec4(photo() * mix(light, vec3(1.0), 0.35) * (0.2 + 1.7 * t.r), min(1.0, t.a * 2.2) * vThin);' }));
     blades.receiveShadow = true; blades.renderOrder = 11; blades.frustumCulled = false; g.add(blades);
   }
 
   const m = holder.scale.x, local = q => { const x = q[0] - at[0], z = q[2] - at[2]; return [(x * cs - z * sn) * m, q[1] - at[1], x * sn + z * cs]; }, world = q => [q[0] * m * cs + q[2] * sn + at[0], q[1] + at[1], -q[0] * m * sn + q[2] * cs + at[2]];
   return {
-    group: g, kind: 'course', target: world([an.vital.x, an.vital.y, an.vital.z ?? 0]), rise: st.rise, bg: '#9fb4c8', animal: an, ground: hgt, looks: [Math.max(tall, long) * 1.25, an.vital.r8 * 8, an.vital.r8 * 3.6],
+    group: g, kind: 'course', wind: time, target: world([an.vital.x, an.vital.y, an.vital.z ?? 0]), rise: st.rise, bg: '#9fb4c8', animal: an, ground: hgt, looks: [Math.max(tall, long) * 1.25, an.vital.r8 * 8, an.vital.r8 * 3.6],
     hit(a, b) {
       const la = local(a), lb = local(b); if (Math.min(Math.hypot(...la), Math.hypot(...lb)) < reach) { const q = hitAnimal(an, la, lb); if (q) return { p: world(q), animal: { x: q[0], y: q[1] } }; }
       if (b[1] < hgt(b[0], b[2])) return { p: b, animal: null };
