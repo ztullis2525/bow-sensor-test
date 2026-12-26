@@ -1,0 +1,19 @@
+name: RigMedic on Windows
+on:
+  push:
+    paths: ['rigmedic/**', '.github/workflows/rigmedic.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [logic.tests.ps1, windows-smoke.ps1]
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File rigmedic\tests\${{ matrix.script }}

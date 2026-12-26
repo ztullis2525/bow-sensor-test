@@ -1,7 +1,7 @@
 # Everything that touches Windows lives in this file, so Demo.ps1 can replace it.
 # ASCII only: Windows PowerShell 5.1 misreads other characters in scripts.
 
-$script:DataDir = [IO.Path]::Combine("$env:ProgramData", 'PCOptimizer')
+$script:DataDir = [IO.Path]::Combine("$env:ProgramData", 'RigMedic')
 
 function Invoke-Quiet([string]$Exe, [string[]]$Arguments) {
     # Windows PowerShell 5.1 turns a program's error text into a crash unless errors are allowed here.
@@ -163,7 +163,7 @@ function New-RestorePoint {
         # Windows normally allows one restore point a day. Lift that only while making ours.
         Set-Reg $sr 'SystemRestorePointCreationFrequency' 0 'DWord'
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
-        Checkpoint-Computer -Description 'Before PC Optimizer' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue
+        Checkpoint-Computer -Description 'Before RigMedic' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue
     } finally {
         if ($freq.Exists) { Set-Reg $sr 'SystemRestorePointCreationFrequency' $freq.Value $freq.Kind }
         else { Remove-Reg $sr 'SystemRestorePointCreationFrequency' }
@@ -320,9 +320,9 @@ function Stop-BiosRestart {
     Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue | Out-Null
 }
 
-function Test-Weekly { [bool](Get-ScheduledTask -TaskName 'PC Optimizer weekly check' -ErrorAction SilentlyContinue) }
+function Test-Weekly { [bool](Get-ScheduledTask -TaskName 'RigMedic weekly check' -ErrorAction SilentlyContinue) }
 function Set-Weekly([bool]$On, [string]$Script) {
-    $n = 'PC Optimizer weekly check'
+    $n = 'RigMedic weekly check'
     if (-not $On) { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue; return }
     $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Script`" -WeeklyCheck"
     $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Saturday -At 12:00
@@ -332,7 +332,7 @@ function Set-Weekly([bool]$On, [string]$Script) {
     $s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
     Register-ScheduledTask -TaskName $n -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null
 }
-function Show-Popup([string]$Text) { [void](New-Object -ComObject WScript.Shell).Popup($Text, 0, 'PC Optimizer', 64) }
+function Show-Popup([string]$Text) { [void](New-Object -ComObject WScript.Shell).Popup($Text, 0, 'RigMedic', 64) }
 function Open-App([string]$Url) {
     foreach ($r in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
         $e = Join-Path $r 'Microsoft\Edge\Application\msedge.exe'

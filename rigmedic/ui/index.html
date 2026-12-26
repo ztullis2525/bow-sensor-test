@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC Optimizer</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RigMedic</title>
 <style>
 :root{color-scheme:light dark;--bg:#eef1ee;--panel:#fff;--ink:#18211d;--dim:#55625b;--line:#d3dad5;--go:#0f6b4a;--goink:#fff;--good:#177245;--warn:#8a5a00;--bad:#b3261e;--soft:#e4ebe6}
 @media(prefers-color-scheme:dark){:root{--bg:#111714;--panel:#1a221e;--ink:#eaf0ec;--dim:#a3b1a9;--line:#2e3a34;--go:#6fd6a6;--goink:#08281a;--good:#6fd6a6;--warn:#f0bd5b;--bad:#ff9488;--soft:#232e28}}
@@ -24,7 +24,7 @@ ol,ul{margin:8px 0 0;padding-left:24px}li+li{margin-top:4px}a{color:var(--go)}
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);max-width:520px;padding:26px}dialog::backdrop{background:#000a}dialog p{margin-top:10px}
 </style></head><body><main>
-<header><h1>PC Optimizer</h1><button id="quit">Close</button></header>
+<header><h1>RigMedic</h1><button id="quit">Close</button></header>
 <section class="top" aria-live="polite" id="top"></section>
 <nav role="tablist" id="tabs"></nav><section id="view"></section></main>
 <dialog id="dlg"></dialog>
@@ -127,7 +127,7 @@ const V = {
   pc() { return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('table', {}, arr(S.Specs).map(s => h('tr', {}, h('th', {}, s.Name), h('td', {}, s.Value))))), arr(S.Links).length ? h('div', { class: 'card' }, h('h3', {}, 'Guides for your exact parts'), h('p', { class: 'dim sm' }, 'These open a search with the part name. Anyone can post a guide, so be wary of downloads and of anyone telling you to raise voltage.'), h('table', {}, arr(S.Links).map(l => h('tr', {}, h('td', {}, l.Name), h('td', {}, link(l.Guide, 'YouTube')), h('td', {}, link(l.Web, 'Web')))))) : ''); },
   undo() {
     const u = arr(S.Undo); if (!u.length) return h('div', { class: 'card' }, h('h3', {}, 'Nothing to undo'), h('p', { class: 'dim' }, 'Settings this app changes will be listed here.'));
-    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', {}, 'Put everything back'), h('p', { class: 'dim' }, 'Returns every setting below to how it was. Cleared leftovers and new drivers are not covered. For drivers, use the Windows restore point called "Before PC Optimizer".'), h('button', { class: 'go', disabled: S.Busy, on: () => start('undo') }, 'Undo everything')),
+    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', {}, 'Put everything back'), h('p', { class: 'dim' }, 'Returns every setting below to how it was. Cleared leftovers and new drivers are not covered. For drivers, use the Windows restore point called "Before RigMedic".'), h('button', { class: 'go', disabled: S.Busy, on: () => start('undo') }, 'Undo everything')),
       u.map(x => h('div', { class: 'card' }, h('div', { class: 'head' }, h('div', {}, h('h3', {}, x.Title), h('p', { class: 'dim sm' }, 'Changed ' + x.When)), h('button', { disabled: S.Busy, on: () => start('undo', x.Fix), 'aria-label': 'Undo: ' + x.Title }, 'Undo')))));
   }
 };
@@ -149,7 +149,7 @@ function draw(force) {
 let fails = 0;
 async function poll() {
   if (ended) return;
-  try { S = await api('state'); fails = 0; draw(); } catch (e) { if (++fails > 4) finish('The app has closed', 'Open "Start PC Optimizer" again to carry on.'); }
+  try { S = await api('state'); fails = 0; draw(); } catch (e) { if (++fails > 4) finish('The app has closed', 'Open "Start RigMedic" again to carry on.'); }
 }
 function finish(t, p) { ended = true; if ($('dlg').open) $('dlg').close(); $('top').replaceChildren(h('h2', {}, t), h('p', {}, p)); $('tabs').remove(); $('view').remove(); $('quit').remove(); }
 $('quit').addEventListener('click', async () => { try { await api('quit', {}); finish('All done', 'You can close this window.'); window.close(); } catch (e) { note = e.message; draw(true); } });

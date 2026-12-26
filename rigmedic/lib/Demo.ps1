@@ -1,5 +1,5 @@
 # A pretend PC. Loaded after Windows.ps1 with -Demo, so nothing real is read or changed.
-$script:DataDir = Join-Path ([IO.Path]::GetTempPath()) 'PCOptimizerDemo'
+$script:DataDir = Join-Path ([IO.Path]::GetTempPath()) 'RigMedicDemo'
 if (-not $State.Demo) {
     $run = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
     $State.Demo = [hashtable]::Synchronized(@{
@@ -55,7 +55,7 @@ function Get-MonitorRaw {
     }
     @{ Cpu = [int](22 + 9 * $w); RamTotalGB = 31.2; RamFreeGB = 17.5 - $w; Disk = [int](7 + 5 * $w); NetMbps = [math]::Round(14 + 6 * $w, 1); Gpu = [int](12 + 6 * $w); GpuTemp = [int](47 + 2 * $w); FreeGB = 212; SizeGB = 930; Procs = @($p) }
 }
-function Get-AppTitle($Raw) { $n = @{ chrome = 'Google Chrome'; steamwebhelper = 'Steam'; MsMpEng = 'Windows Security'; explorer = 'Windows Explorer'; svchost = 'Windows background services'; powershell = 'PC Optimizer' }[$Raw.Name]; if ($n) { $n } else { $Raw.Name } }
+function Get-AppTitle($Raw) { $n = @{ chrome = 'Google Chrome'; steamwebhelper = 'Steam'; MsMpEng = 'Windows Security'; explorer = 'Windows Explorer'; svchost = 'Windows background services'; powershell = 'RigMedic' }[$Raw.Name]; if ($n) { $n } else { $Raw.Name } }
 function Restart-ToBios([bool]$BitLocker) { $State.Demo.BiosRestart = $true }
 function Stop-BiosRestart { $State.Demo.BiosRestart = $false }
 function Test-Weekly { $State.Demo.Weekly }

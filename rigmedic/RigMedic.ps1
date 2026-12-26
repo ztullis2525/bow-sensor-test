@@ -1,4 +1,4 @@
-# PC Optimizer. Start it with "Start PC Optimizer.cmd".
+# RigMedic. Start it with "Start RigMedic.cmd".
 param([switch]$Demo, [switch]$WeeklyCheck, [int]$Pace = 700)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -14,7 +14,7 @@ foreach ($l in $libs) { . $l }
 if ($WeeklyCheck) {
     Invoke-Job 'scan' ''
     $n = @($State.Steps | Where-Object { $_.Status -eq 'found' }).Count + @($State.Findings | Where-Object { $_.Level -eq 'bad' }).Count
-    if ($n) { Show-Popup "Your weekly check found $n thing(s) worth fixing. Nothing was changed. Open PC Optimizer to see them." }
+    if ($n) { Show-Popup "Your weekly check found $n thing(s) worth fixing. Nothing was changed. Open RigMedic to see them." }
     return
 }
 
@@ -38,10 +38,10 @@ $mutex = $null; $listener = $null
 try {
     if (-not $Demo) {
         $id = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-        if (-not $id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Please open it with "Start PC Optimizer" and choose Yes when Windows asks.' }
+        if (-not $id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Please open it with "Start RigMedic" and choose Yes when Windows asks.' }
         $created = $false
-        $mutex = New-Object Threading.Mutex($true, 'Global\PCOptimizerApp', [ref]$created)
-        if (-not $created) { throw 'PC Optimizer is already open. If you just closed its window, wait three minutes and try again.' }
+        $mutex = New-Object Threading.Mutex($true, 'Global\RigMedicApp', [ref]$created)
+        if (-not $created) { throw 'RigMedic is already open. If you just closed its window, wait three minutes and try again.' }
     }
     Initialize-DataDir
     Update-UndoList
@@ -99,7 +99,7 @@ try {
         } catch { try { Send-Json $ctx 500 @{ Error = [string]$_.Exception.Message } } catch { $ctx.Response.Abort() } }
     }
 } catch {
-    Show-Popup "PC Optimizer could not start. Nothing was changed.`n`n$($_.Exception.Message)"
+    Show-Popup "RigMedic could not start. Nothing was changed.`n`n$($_.Exception.Message)"
 } finally {
     $State.Quit = $true
     if ($listener) { $listener.Close() }

@@ -1,11 +1,11 @@
-# PC Optimizer
+# RigMedic
 
 A one-button tune-up for Windows 10 and 11 gaming PCs, for people who do not know computers.
 
 ## Use it
 
 1. Unzip the whole folder somewhere permanent, such as Documents.
-2. Open **Start PC Optimizer** and choose **Yes** when Windows asks.
+2. Open **Start RigMedic** and choose **Yes** when Windows asks.
 3. Press **Start Deep Dive**.
 
 It is not code-signed yet, so Windows may show a blue "protected your PC" warning first.
@@ -37,7 +37,7 @@ It never disables Windows security, never changes the BIOS, and sends nothing ab
 
 ## Develop
 
-- Demo with a pretend PC: `powershell -ExecutionPolicy Bypass -File PCOptimizer.ps1 -Demo`
+- Demo with a pretend PC: `powershell -ExecutionPolicy Bypass -File RigMedic.ps1 -Demo`
 - Tests: `pwsh -File tests/logic.tests.ps1`
 - `lib/Windows.ps1` holds every call that touches Windows, `Core.ps1` the fixes and undo, `Diagnose.ps1` the checks and deeper fixes, `Events.ps1` the event log translations, `Advisor.ps1` drives, games, apps and upgrades, `Bios.ps1` the guide.
 
