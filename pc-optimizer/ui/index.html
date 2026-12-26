@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC Optimizer</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1ee;--panel:#fff;--ink:#18211d;--dim:#55625b;--line:#d3dad5;--go:#0f6b4a;--goink:#fff;--good:#177245;--warn:#8a5a00;--bad:#b3261e;--soft:#e4ebe6}
+@media(prefers-color-scheme:dark){:root{--bg:#111714;--panel:#1a221e;--ink:#eaf0ec;--dim:#a3b1a9;--line:#2e3a34;--go:#6fd6a6;--goink:#08281a;--good:#6fd6a6;--warn:#f0bd5b;--bad:#ff9488;--soft:#232e28}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:20px 20px 60px}h1,h2,h3,p{margin:0}h2{font-size:22px;line-height:1.25}h3{font-size:18px;line-height:1.3}
+button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:10px 18px;cursor:pointer;min-height:44px}
+button:hover:not(:disabled){border-color:var(--go)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.go{background:var(--go);color:var(--goink);border-color:var(--go)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}h1{font-size:20px}
+.top{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px}
+.top h2{font-size:32px}.top p{color:var(--dim);max-width:62ch;margin-top:8px}.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px;align-items:center}.top .go{font-size:20px;padding:14px 28px}
+nav{display:flex;gap:4px;margin:22px 0 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{border:0;background:none;border-radius:8px 8px 0 0;color:var(--dim);white-space:nowrap;border-bottom:3px solid transparent}nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--go)}
+.stack{display:grid;gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}.dim{color:var(--dim)}.sm{font-size:15px}
+.card>*+*{margin-top:6px}.head{display:flex;justify-content:space-between;gap:14px;align-items:baseline}
+.tag{font-size:14px;font-weight:600;white-space:nowrap}.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.info,.idle{color:var(--dim)}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.big{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:currentColor}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}th{color:var(--dim);font-size:14px}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ol,ul{margin:8px 0 0;padding-left:24px}li+li{margin-top:4px}a{color:var(--go)}
+.log{max-height:230px;overflow:auto;font-size:15px}.log div+div{margin-top:4px}.sect{margin:26px 0 10px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);max-width:520px;padding:26px}dialog::backdrop{background:#000a}dialog p{margin-top:10px}
+</style></head><body><main>
+<header><h1>PC Optimizer</h1><button id="quit">Close</button></header>
+<section class="top" aria-live="polite" id="top"></section>
+<nav role="tablist" id="tabs"></nav><section id="view"></section></main>
+<dialog id="dlg"></dialog>
+<script>
+'use strict';
+const token = location.hash.slice(1), $ = id => document.getElementById(id);
+let S = null, tab = 'work', ended = false, note = '', promptId = '', drawn = {};
+const arr = x => Array.isArray(x) ? x : x == null ? [] : (Array.isArray(x.value) && 'Count' in x) ? x.value : [x];
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'on') e.addEventListener('click', v); else if (k === 'width') e.style.width = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(9).filter(k => k != null && k !== '' && k !== false)); return e;
+}
+async function api(path, body) {
+  const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'X-Token': token }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json(); if (!r.ok) throw new Error(j.Error || 'Something went wrong.'); return j;
+}
+async function act(path, body) { note = ''; try { await api(path, body); } catch (e) { note = e.message; } drawn = {}; await poll(); }
+const start = (mode, fix) => { if (mode !== 'undo') tab = 'work'; return act('start', { mode, fix: fix || '' }); };
+function ask(title, text, yes, fn) {
+  const d = $('dlg'); d.replaceChildren(h('h2', {}, title), arr(text).map(t => h('p', {}, t)).reduce((f, n) => (f.append(n), f), document.createDocumentFragment()),
+    h('div', { class: 'row' }, h('button', { class: 'go', on: () => { d.close(); fn(); } }, yes), h('button', { on: () => d.close() }, 'Cancel'))); d.showModal();
+}
+const TABS = [['work', 'What it did'], ['monitor', 'Live monitor'], ['bios', 'BIOS & overclocking'], ['pc', 'My PC'], ['undo', 'Undo']];
+const STATUS = { waiting: ['Waiting', 'idle'], working: ['Working...', 'warn'], fixed: ['Fixed', 'good'], ok: ['Already good', 'good'], found: ['Can be improved', 'warn'], na: ['Not needed', 'idle'], skipped: ['Skipped', 'warn'], failed: ['Not changed', 'bad'] };
+
+function banner() {
+  const st = arr(S.Steps), n = s => st.filter(x => x.Status === s).length, b = S.Busy;
+  let t = 'Deep Dive Optimization', p = 'Press one button. It protects your PC, checks the parts, fixes the settings that are holding it back, updates drivers through Windows, and explains each step. You can undo the setting changes.';
+  if (b && S.Phase === 'working') { t = S.Step || 'Working'; p = S.JobMode === 'undo' ? 'Please keep this window open.' : `Step ${Math.min(st.length, st.filter(x => !['waiting', 'working'].includes(x.Status)).length + 1)} of ${st.length || '...'}. You can keep this window open and watch. Nothing else is needed from you unless a question appears.`; }
+  else if (S.Phase === 'failed') { t = 'It stopped'; p = S.Error; }
+  else if (S.Phase === 'done' && S.JobMode === 'undo') { t = 'Your old settings are back'; p = 'Restart your PC when it suits you, so everything goes back fully.'; }
+  else if (S.Phase === 'done' && S.JobMode === 'scan') { t = n('found') ? `${n('found')} thing${n('found') > 1 ? 's' : ''} can be improved` : 'Your settings look great'; p = 'Nothing was changed. Press Deep Dive to fix what was found.'; }
+  else if (S.Phase === 'done') { t = n('fixed') ? `Done. ${n('fixed')} improvement${n('fixed') > 1 ? 's' : ''} made` : 'Done. Nothing needed changing'; p = (S.NeedRestart ? 'Restart your PC when it suits you, to finish. ' : '') + 'Next, see BIOS & overclocking below for the speed only you can unlock.'; }
+  const again = S.Phase === 'done' || S.Phase === 'failed';
+  $('top').replaceChildren(h('h2', {}, t), h('p', {}, p), note && h('p', { class: 'bad' }, note),
+    h('div', { class: 'row' }, h('button', { class: 'go', disabled: b, on: () => start('deep') }, b ? 'Working...' : again && S.JobMode === 'deep' ? 'Run Deep Dive again' : 'Start Deep Dive'),
+      h('button', { disabled: b, on: () => start('quick') }, 'Quick tune-up'), h('button', { disabled: b, on: () => start('scan') }, 'Just check, change nothing')),
+    S.IsDemo ? h('p', { class: 'sm' }, 'Demo mode: this is a pretend PC. Nothing real is changed.') : '');
+}
+const finding = f => h('div', { class: 'card' }, h('h3', { class: f.Level }, f.Title), h('p', {}, f.Text),
+  f.Link === 'bios' ? h('button', { on: () => { tab = 'bios'; draw(true); } }, 'Show me how') : f.Link && h('p', {}, h('a', { href: f.Link, target: '_blank', rel: 'noreferrer' }, f.Link.startsWith('http') ? 'Open the official page' : 'Open Windows Settings')));
+const V = {
+  work() {
+    const st = arr(S.Steps), fd = arr(S.Findings);
+    return h('div', {}, st.length ? h('div', { class: 'stack' }, st.map(s => h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, s.Title), h('span', { class: 'tag ' + STATUS[s.Status][1] }, STATUS[s.Status][0])),
+      s.Now && h('p', {}, s.Want && s.Status !== 'ok' ? `${s.Now} \u2192 ${s.Want}` : s.Now), ['fixed', 'found', 'working', 'failed', 'skipped'].includes(s.Status) && h('p', { class: 'dim sm' }, s.Why), s.Note && h('p', { class: 'sm' }, s.Note)))) :
+      h('div', { class: 'card' }, h('h3', {}, 'Nothing has been changed yet'), h('p', { class: 'dim' }, 'Each step will be listed here in plain English as it happens.')),
+      fd.length ? [h('h2', { class: 'sect' }, 'Worth knowing'), h('div', { class: 'stack' }, fd.map(finding))] : '',
+      arr(S.Log).length ? [h('h2', { class: 'sect' }, 'Step by step'), h('div', { class: 'card log', id: 'log', tabindex: 0 }, arr(S.Log).map(l => h('div', { class: l.Kind === 'info' ? '' : l.Kind }, h('span', { class: 'dim' }, l.Time + '  '), l.Text)))] : '');
+  },
+  monitor() {
+    const m = S.Monitor; if (!m) return h('div', { class: 'card' }, 'Reading your PC...');
+    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', { class: m.Ok ? 'good' : 'warn' }, m.Message)),
+      h('div', { class: 'gauges' }, arr(m.Gauges).map(g => h('div', { class: 'card' }, h('div', { class: 'dim sm' }, g.Name), h('div', { class: 'big' }, g.Value), g.Pct >= 0 && h('div', { class: 'bar ' + g.Level }, h('i', { width: g.Pct + '%' })), g.Level !== 'good' && h('div', { class: 'tag ' + g.Level }, g.Level === 'bad' ? 'Too high' : 'High')))),
+      h('div', { class: 'card' }, h('h3', {}, 'What is running now'), h('table', {}, h('tr', {}, ['App', 'Processor', 'Memory', 'In plain words'].map(x => h('th', {}, x))), arr(m.Apps).map(a => h('tr', {}, h('td', {}, a.Name), h('td', { class: 'n' }, a.Cpu + '%'), h('td', { class: 'n' }, a.MB >= 1000 ? (a.MB / 1000).toFixed(1) + ' GB' : a.MB + ' MB'), h('td', { class: a.Level === 'warn' ? 'warn' : 'dim' }, a.Text))))),
+      h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, 'Weekly check'), h('button', { disabled: S.Busy, on: () => act('weekly', { on: !S.Weekly }) }, S.Weekly ? 'Turn off' : 'Turn on')), h('p', { class: 'dim' }, S.Weekly ? 'On. Every Saturday it looks for problems and only speaks up if it finds some. Keep this folder where it is.' : 'Checks your PC every Saturday and only speaks up if it finds something. It never changes anything by itself.')));
+  },
+  bios() {
+    const g = S.Guide; if (!g) return h('div', { class: 'card' }, 'Reading your motherboard...');
+    const card = c => h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, c.Title), h('span', { class: 'tag ' + c.Level }, c.Tag)), h('p', {}, c.Why), arr(c.Steps).length ? h('ol', {}, arr(c.Steps).map(s => h('li', {}, s))) : '', c.Tip && h('p', { class: 'dim sm' }, c.Tip));
+    const bl = S.BitLocker ? 'Your drive is locked with BitLocker. It will be paused for this one restart, then turn itself back on.' : S.BitLockerKnown ? '' : 'This app could not tell whether your drive is encrypted. If it is, have your recovery key ready from account.microsoft.com/devices/recoverykey.';
+    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h2', {}, g.Board), h('p', { class: 'dim' }, 'The BIOS is your motherboard\u2019s own settings screen. No app can safely change it on most PCs, so here is what to look for on yours. Names can differ a little between BIOS versions. All of it is optional.'),
+      h('div', { class: 'keys' }, h('div', {}, h('div', { class: 'dim sm' }, 'Key to open it while starting'), h('strong', {}, g.Key)), g.First && h('div', {}, h('div', { class: 'dim sm' }, 'Once inside'), h('strong', {}, g.First))),
+      h('div', { class: 'row' }, S.BiosRestart ? h('button', { class: 'go', on: () => act('bios-cancel', {}) }, 'Cancel the restart') : h('button', { class: 'go', disabled: S.Busy, on: () => ask('Restart into the BIOS?', ['Your PC will restart in one minute. Save your work first.', 'You will not see this guide in there, so take a phone photo of it now.', bl].filter(Boolean), 'Restart in one minute', () => act('bios', {})) }, 'Restart into the BIOS'), h('a', { href: g.ManualUrl, target: '_blank', rel: 'noreferrer' }, 'Find the manual and BIOS updates')), S.BiosRestart && h('p', { class: 'warn' }, 'Restarting within a minute.')),
+      arr(g.Notes).map(n => h('p', { class: 'dim' }, n)), h('h2', { class: 'sect' }, 'BIOS settings'), arr(g.Cards).map(card), h('h2', { class: 'sect' }, 'Overclocking'), h('p', { class: 'dim' }, 'Optional. Do the BIOS settings first, because they usually help more.'), arr(g.Overclock).map(card),
+      h('div', { class: 'card' }, h('h3', {}, 'House rules'), h('ul', {}, arr(g.Rules).map(x => h('li', {}, x)))), h('div', { class: 'card' }, h('h3', {}, 'If the PC will not start afterwards'), h('ol', {}, arr(g.Rescue).map(x => h('li', {}, x)))));
+  },
+  pc() { return h('div', { class: 'card' }, h('table', {}, arr(S.Specs).map(s => h('tr', {}, h('th', {}, s.Name), h('td', {}, s.Value))))); },
+  undo() {
+    const u = arr(S.Undo); if (!u.length) return h('div', { class: 'card' }, h('h3', {}, 'Nothing to undo'), h('p', { class: 'dim' }, 'Settings this app changes will be listed here.'));
+    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', {}, 'Put everything back'), h('p', { class: 'dim' }, 'Returns every setting below to how it was. Cleared leftovers and new drivers are not covered. For drivers, use the Windows restore point called "Before PC Optimizer".'), h('button', { class: 'go', disabled: S.Busy, on: () => start('undo') }, 'Undo everything')),
+      u.map(x => h('div', { class: 'card' }, h('div', { class: 'head' }, h('div', {}, h('h3', {}, x.Title), h('p', { class: 'dim sm' }, 'Changed ' + x.When)), h('button', { disabled: S.Busy, on: () => start('undo', x.Fix), 'aria-label': 'Undo: ' + x.Title }, 'Undo')))));
+  }
+};
+// Redraw a part only when its data changed, so focus and scrolling survive the regular refresh.
+function part(key, data, fn) { const j = JSON.stringify(data); if (drawn[key] !== j) { drawn[key] = j; fn(); } }
+function draw(force) {
+  if (force) drawn = {};
+  part('top', [S.Phase, S.JobMode, S.Step, S.Busy, S.Error, S.NeedRestart, arr(S.Steps).map(x => x.Status), note], banner);
+  part('tabs', tab, () => $('tabs').replaceChildren(...TABS.map(([k, n]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), on: () => { tab = k; draw(true); } }, n))));
+  const need = { work: [S.Steps, S.Findings, S.Log], monitor: [S.Monitor, S.Weekly, S.Busy], bios: [S.Guide, S.Busy, S.BiosRestart, S.BitLocker], pc: S.Specs, undo: [S.Undo, S.Busy] }[tab];
+  part('view', [tab, need], () => { $('view').replaceChildren(V[tab]()); const l = $('log'); if (l) l.scrollTop = l.scrollHeight; });
+  const p = S.Prompt, d = $('dlg');
+  if (p && p.Id !== promptId) {
+    promptId = p.Id; const reply = a => { d.close(); act('answer', { answer: p.Id + '|' + a }); };
+    d.replaceChildren(h('h2', {}, p.Text), h('p', {}, 'If you do nothing, the old setting comes back in ', h('span', { id: 'secs' }, p.Seconds), ' seconds.'), h('div', { class: 'row' }, h('button', { class: 'go', on: () => reply('yes') }, 'Yes, keep it'), h('button', { on: () => reply('no') }, 'No, put it back')));
+    if (d.open) d.close(); d.showModal();
+  } else if (p) { const s = $('secs'); if (s) s.textContent = p.Seconds; } else if (promptId) { promptId = ''; if ($('secs') && d.open) d.close(); }
+}
+let fails = 0;
+async function poll() {
+  if (ended) return;
+  try { S = await api('state'); fails = 0; draw(); } catch (e) { if (++fails > 4) finish('The app has closed', 'Open "Start PC Optimizer" again to carry on.'); }
+}
+function finish(t, p) { ended = true; if ($('dlg').open) $('dlg').close(); $('top').replaceChildren(h('h2', {}, t), h('p', {}, p)); $('tabs').remove(); $('view').remove(); $('quit').remove(); }
+$('quit').addEventListener('click', async () => { try { await api('quit', {}); finish('All done', 'You can close this window.'); window.close(); } catch (e) { note = e.message; draw(true); } });
+(async function loop() { await poll(); if (!ended) setTimeout(loop, 1000); })();
+</script></body></html>
