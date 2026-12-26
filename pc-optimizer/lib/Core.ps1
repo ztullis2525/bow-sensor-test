@@ -43,6 +43,10 @@ function Undo-Entries([scriptblock]$Where) {
                 if ($e.Path -eq 'HKCU\Control Panel\Mouse') { Update-Mouse }
             } elseif ($e.Type -eq 'power') { Set-PowerPlan $e.Value }
             elseif ($e.Type -eq 'screen') { Set-ScreenHz $e.Name ([int]$e.Value) }
+            elseif ($e.Type -eq 'pcfg') { Set-PowerValue $e.Path $e.Section $e.Name ([int]$e.Value) }
+            elseif ($e.Type -eq 'net') { Set-NetSaver $e.Path $e.Name $e.Value }
+            elseif ($e.Type -eq 'bcd') { Set-Bcd $e.Name $e.Value }
+            elseif ($e.Type -eq 'ini') { if ((Get-Obs).Running) { throw 'Close OBS first.' }; Set-Ini $e.Path $e.Section $e.Name $e.Value }
             $left = @($left | Where-Object { $_.Id -ne $e.Id })
             Save-Journal $left
         } catch { $bad++; Say "Could not put back '$($e.Title)': $($_.Exception.Message)" 'bad' }
@@ -63,6 +67,7 @@ function Get-RatedSpeed($Stick) {
 }
 function Get-Facts {
     $f = Get-RawFacts
+    $f.Diag = Get-RawDiag
     $f.Dgpu = @($f.Gpus | Where-Object { Test-Discrete $_ })[0]
     $f.RamGB = [int](($f.Ram | ForEach-Object { $_.GB } | Measure-Object -Sum).Sum)
     $f.RamRunning = 0; $f.RamRated = 0; $f.RamType = ''
@@ -84,23 +89,6 @@ function Get-Specs($F) {
     foreach ($d in $F.Disks) { & $row 'Storage' "$($d.Name) ($($d.GB) GB)" }
     foreach ($s in $F.Screens) { & $row 'Monitor' "$($s.Width) x $($s.Height) at $($s.Hz) Hz" }
     & $row 'Windows' "$($F.OS), build $($F.Build)"
-}
-
-# ---------- Things only a person can fix ----------
-function Get-Findings($F) {
-    $mk = { param($lvl, $t, $txt, $go = '') @{ Level = $lvl; Title = $t; Text = $txt; Link = $go } }
-    foreach ($d in $F.Disks) { if ($d.Health -and $d.Health -notin 'Healthy', 'Unknown') { & $mk 'bad' "Your drive '$($d.Name)' may be failing" 'Copy your important files somewhere else today, then have the drive looked at.' } }
-    if ($F.SizeGB -and ($F.FreeGB / $F.SizeGB) -lt 0.12) { & $mk 'warn' 'Your main drive is almost full' "Only $($F.FreeGB) GB is free. Windows slows down when it runs out of room. Uninstall games or apps you no longer use." 'ms-settings:storagesense' }
-    if ($F.RamSlow) { & $mk 'warn' 'Your memory is running slower than it should' "It is running at $($F.RamRunning) but is built for $($F.RamRated). One BIOS switch usually fixes this. See the BIOS & overclocking tab." 'bios' }
-    if (-not $F.Laptop -and @($F.Ram).Count -eq 1) { & $mk 'warn' 'You have a single memory stick' 'Two matching sticks let the processor read memory about twice as fast, which helps many games.' }
-    if ($F.RamGB -and $F.RamGB -lt 15) { & $mk 'warn' "You have $($F.RamGB) GB of memory" 'Many current games want 16 GB or more. This is likely your best-value upgrade.' }
-    if (-not $F.Laptop -and $F.Dgpu -and -not $F.Dgpu.Active -and @($F.Gpus | Where-Object { $_.Active }).Count) { & $mk 'bad' 'Your monitor may be plugged into the wrong port' "It does not seem to be using your $($F.Dgpu.Name). At the back of the PC, move the monitor cable from the motherboard to the graphics card, which is lower down." }
-    foreach ($d in $F.Disks) { if ($d.System -and $d.Type -eq 'HDD') { & $mk 'warn' 'Windows is on an old-style hard drive' 'Moving Windows to an SSD is the biggest speed-up this PC can get.' } }
-    if ($F.Dgpu -and $F.Dgpu.DriverDate -and ((Get-Date) - [datetime]::ParseExact($F.Dgpu.DriverDate, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)).TotalDays -gt 180) {
-        $u = @{ NVIDIA = 'https://www.nvidia.com/drivers'; AMD = 'https://www.amd.com/support'; Intel = 'https://www.intel.com/content/www/us/en/download-center/home.html' }[$F.Dgpu.Vendor]
-        & $mk 'warn' 'Your graphics driver is old' "It is from $($F.Dgpu.DriverDate). Get the new one from $($F.Dgpu.Vendor) itself, the only safe place." $u
-    }
-    if ($F.Build -and $F.Build -lt 22000) { & $mk 'warn' 'Windows 10 is past its end of support' 'Regular free security updates ended in October 2025. Check Windows Update to see whether this PC can move to Windows 11.' 'ms-settings:windowsupdate' }
 }
 
 # ---------- Fixes ----------
@@ -173,6 +161,7 @@ function Get-Fixes {
         Why = 'Tells the drive which space is free again, which helps it stay fast. No files are changed.'
         Test = { param($f) if (@($f.Disks | Where-Object { $_.System -and $_.Type -eq 'SSD' }).Count) { New-Check 'fix' 'Due for a tune-up' 'Done' } else { New-Check 'na' 'Only for SSDs' '' } }
         Apply = { param($f) Invoke-Trim } }
+    Get-DeepFixes
     @{ Id = 'drivers'; Title = 'Update drivers through Windows'; Level = 'deep'; Undo = $false; NoVerify = $true; Restart = $true
         Why = 'Drivers help Windows talk to your parts. This installs only what Microsoft offers for your PC. Graphics drivers and BIOS updates are left to you.'
         Test = { param($f) New-Check 'fix' 'Asking Windows Update' 'Up to date' }
@@ -227,11 +216,16 @@ function Invoke-UndoJob([string]$FixId) {
     $State.NeedRestart = $true
     Say 'Done. Your original settings are back.' 'good'
 }
+function Set-Checks($F) {
+    $all = @(Get-Checks $F); $rank = @{ bad = 0; warn = 1; info = 2 }
+    $State.Findings = @($all | Where-Object { $_.Level -ne 'good' } | Sort-Object { $rank[$_.Level] })
+    $State.Passed = @($all | Where-Object { $_.Level -eq 'good' } | ForEach-Object { [string]$_.Title })
+}
 function Read-Pc {
     $State.Step = 'Looking at your PC'
-    Say 'Looking at the parts inside your PC.'
+    Say 'Looking at the parts inside your PC, and at a month of crash and error records.'
     $f = Get-Facts
-    $State.Specs = @(Get-Specs $f); $State.Findings = @(Get-Findings $f); $State.Guide = Get-BiosGuide $f; $State.BitLocker = [bool]$f.BitLocker; $State.BitLockerKnown = [bool]$f.BitLockerKnown
+    $State.Specs = @(Get-Specs $f); Set-Checks $f; $State.Guide = Get-BiosGuide $f; $State.BitLocker = [bool]$f.BitLocker; $State.BitLockerKnown = [bool]$f.BitLockerKnown
     Say "Found: $($f.Cpu)$(if ($f.Dgpu) { ', ' + $f.Dgpu.Name }), $($f.RamGB) GB memory."
     $f
 }
@@ -244,7 +238,7 @@ function Invoke-TuneJob([string]$Mode) {
         Say 'Your PC is protected.' 'good'
     }
     $fixes = @(Get-Fixes | Where-Object { $Mode -ne 'quick' -or $_.Level -eq 'quick' })
-    if ($Mode -eq 'scan') { $script:Mode = 'deep'; $fixes = @($fixes | Where-Object { $_.Id -notin 'drivers', 'trim' }) }
+    if ($Mode -eq 'scan') { $script:Mode = 'deep'; $fixes = @($fixes | Where-Object { $_.Id -notin 'drivers', 'trim', 'repair' }) }
     $steps = @($fixes | ForEach-Object { [hashtable]::Synchronized(@{ Id = $_.Id; Title = $_.Title; Why = $_.Why; Status = 'waiting'; Now = ''; Want = ''; Note = ''; CanUndo = $_.Undo }) })
     $State.Steps = $steps
     for ($i = 0; $i -lt $fixes.Count; $i++) {
@@ -260,7 +254,7 @@ function Invoke-TuneJob([string]$Mode) {
             Say "$($x.Title). $($x.Why)"
             & $x.Apply $f
             if (-not $x.NoVerify) { $v = & $x.Test $f; if ($v.State -eq 'fix') { throw 'Windows did not keep the change.' } }
-            $s.Status = 'fixed'; if ($x.Restart) { $State.NeedRestart = $true }
+            $s.Status = $(if ($x.NoVerify) { 'done' } else { 'fixed' }); if ($x.Restart) { $State.NeedRestart = $true }
             Say $(if ($x.NoVerify) { 'Done.' } else { 'Done and checked.' }) 'good'
         } catch {
             $m = [string]$_.Exception.Message
@@ -274,7 +268,7 @@ function Invoke-TuneJob([string]$Mode) {
             $s.Note = $m; Say $m 'bad'
         }
     }
-    if ($Mode -ne 'scan') { $f = Get-Facts; $State.Specs = @(Get-Specs $f); $State.Findings = @(Get-Findings $f) }
+    if ($Mode -ne 'scan') { $f = Get-Facts; $State.Specs = @(Get-Specs $f); Set-Checks $f }
     Say 'Finished.' 'good'
 }
 

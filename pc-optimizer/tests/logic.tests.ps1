@@ -1,14 +1,18 @@
 # Runs against the pretend PC: pwsh -File tests/logic.tests.ps1
 $ErrorActionPreference = 'Stop'
 $lib = Join-Path (Split-Path $PSScriptRoot) 'lib'
-$script:Bad = 0
+$script:Bad = 0; $script:TmpRoot = [IO.Path]::GetTempPath()
 function Check([string]$Name, [bool]$Ok) { if ($Ok) { "ok    $Name" } else { "FAIL  $Name"; $script:Bad++ } }
 function Reset {
     $global:State = [hashtable]::Synchronized(@{ Log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList)); Pace = 0; Demo = $null; Answer = '' })
-    foreach ($l in 'Windows', 'Core', 'Bios', 'Demo') { . (Join-Path $lib "$l.ps1") }
+    foreach ($l in 'Windows', 'Core', 'Diagnose', 'Bios', 'Demo') { . (Join-Path $lib "$l.ps1") }
     Remove-Item (Join-Path $script:DataDir '*') -Force -ErrorAction SilentlyContinue
 }
-function Snapshot { ($State.Demo.Reg.Keys | Sort-Object | ForEach-Object { "$_=$($State.Demo.Reg[$_].Value)" }) -join ';' }
+function Snapshot {
+    $a = foreach ($n in 'Usb', 'Bcd', 'Net', 'Ini') { $t = $State.Demo[$n]; foreach ($k in ($t.Keys | Sort-Object)) { "$k=$($t[$k])" } }
+    $b = foreach ($k in ($State.Demo.Reg.Keys | Sort-Object)) { "$k=$($State.Demo.Reg[$k].Value)" }
+    (@($a) + @($b)) -join ';'
+}
 function Status($Id) { @($State.Steps | Where-Object { $_.Id -eq $Id })[0].Status }
 
 . Reset; function Request-Confirm { $true }
@@ -19,11 +23,13 @@ Check 'scan changes nothing' ((Snapshot) -eq $before -and $State.Demo.Hz -eq 60 
 
 Invoke-Job 'deep' ''
 Check 'deep dive finishes' ($State.Phase -eq 'done')
-Check 'every step is fixed' (@($State.Steps | Where-Object { $_.Status -ne 'fixed' }).Count -eq 0)
+Check 'every step is fixed, except those not needed' ((@($State.Steps | Where-Object { $_.Status -notin 'fixed', 'done' } | ForEach-Object { $_.Id }) -join ',') -eq 'timers,cache')
+Check 'BitLocker PCs keep their boot settings' ($State.Demo.Bcd.useplatformclock -eq 'Yes')
+Check 'OBS switched to the graphics card' ($State.Demo.Ini['SimpleOutput|StreamEncoder'] -eq 'nvenc' -and $State.Demo.Ini['Output|DynamicBitrate'] -eq 'true')
 Check 'monitor and power changed' ($State.Demo.Hz -eq 165 -and $State.Demo.Plan -like '8c5e*')
 Check 'unknown startup app left alone' (-not (Get-Reg 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' 'MyWorkVPN').Exists)
 Invoke-Job 'deep' ''
-Check 'second run has nothing left to fix but upkeep' (@($State.Steps | Where-Object { $_.Status -eq 'fixed' -and $_.Id -notin 'trim', 'drivers' }).Count -eq 0)
+Check 'second run has nothing left to fix but upkeep' (@($State.Steps | Where-Object { $_.Status -eq 'fixed' -and $_.Id -notin 'trim', 'drivers', 'repair' }).Count -eq 0)
 Invoke-Job 'undo' 'mouse'
 Check 'single undo' ((Get-Reg 'HKCU\Control Panel\Mouse' 'MouseThreshold2').Value -eq '10' -and $State.Demo.Hz -eq 165)
 Invoke-Job 'undo' ''
@@ -62,5 +68,26 @@ $script:Mode = 'deep'
 Check 'X3D stays on Balanced' ((Get-WantedPlan (With @{ Cpu = 'AMD Ryzen 9 7950X3D 16-Core Processor' }) $script:Balanced) -eq $script:Balanced)
 Check 'laptop power saver goes to Balanced' ((Get-WantedPlan (With @{ Laptop = $true }) $script:Saver) -eq $script:Balanced)
 foreach ($p in @('F4-3600C16-8GVKC', 3600), @('CMK16GX4M2B3200C16', 3200), @('CMH32GX5M2B6000C30', 6000), @('KF436C16RB1K2/16', 3600), @('BL2K8G32C16U4B', 3200), @('M378A1K43', 2133)) { Check "memory part $($p[0])" ((Get-RatedSpeed @{ Part = $p[0]; Speed = 2133 }) -eq $p[1]) }
-Check 'unplugged graphics card spotted' ((@(Get-Findings (With @{ Gpus = @(@{ Name = 'NVIDIA GeForce RTX 4070'; Vendor = 'NVIDIA'; DriverDate = ''; Active = $false }, @{ Name = 'AMD Radeon(TM) Graphics'; Vendor = 'AMD'; DriverDate = ''; Active = $true }) })) | ForEach-Object { $_.Title }) -match 'wrong port').Count
+Check 'unplugged graphics card spotted' ((@(Get-Checks (With @{ Gpus = @(@{ Name = 'NVIDIA GeForce RTX 4070'; Vendor = 'NVIDIA'; DriverDate = ''; Active = $false }, @{ Name = 'AMD Radeon(TM) Graphics'; Vendor = 'AMD'; DriverDate = ''; Active = $true }) })) | ForEach-Object { $_.Title }) -match 'wrong port').Count
+
+$ok = @{ BlueScreens = 0; BlueCode = ''; PowerLoss = 0; Hardware = 0; GpuResets = 0; DiskErrors = 0; Throttled = 0; CrashApp = ''; CrashCount = 0; Antivirus = @('A'); MemoryIntegrity = $false; Nics = @(@{ Name = 'x'; Wifi = $false; Mbps = 2500 }); Helpers = @(); PcieNow = 16; PcieMax = 16; UpDays = 1; Broken = @(); Obs = $null }
+function Found($Set) { $script:FakeDiag = $ok.Clone(); foreach ($k in $Set.Keys) { $script:FakeDiag[$k] = $Set[$k] }; function script:Get-RawDiag { $script:FakeDiag }; (@(Get-Checks (With @{ Ram = @(@{ GB = 16; Speed = 3200; Running = 3200; Part = 'x'; Type = 26 }, @{ GB = 16; Speed = 3200; Running = 3200; Part = 'x'; Type = 26 }); Gpus = @() })) | Where-Object { $_.Level -ne 'good' } | ForEach-Object { $_.Title }) -join ' / ' }
+Check 'healthy PC raises nothing' ((Found @{}) -eq '')
+Check 'blue screens are not also counted as power cuts' ((Found @{ BlueScreens = 4; BlueCode = '0x0000001a'; PowerLoss = 4 }) -eq 'Your PC had 4 blue screen(s) this month')
+Check 'hardware errors' ((Found @{ Hardware = 2 }) -match 'hardware error')
+Check 'two antivirus programs' ((Found @{ Antivirus = @('A', 'B') }) -match '2 antivirus')
+Check 'Wi-Fi only' ((Found @{ Nics = @(@{ Name = 'w'; Wifi = $true; Mbps = 400 }) }) -eq 'You are on Wi-Fi')
+$script:Cur = @{ Id = 'timers'; Title = 't' }; $script:RunId = 'r'; $tf = @(Get-Fixes | Where-Object { $_.Id -eq 'timers' })[0]; $before = Snapshot
+& $tf.Apply @{ BitLocker = $false }; $gone = @(Get-BcdTweaks).Count -eq 0; [void](Undo-Entries { $_.Fix -eq 'timers' })
+Check 'timer tweak removed, then undone' ($gone -and (Snapshot) -eq $before)
+
+. (Join-Path $lib 'Windows.ps1')
+$ini = Join-Path $script:TmpRoot 'pco-test.ini'
+[IO.File]::WriteAllText($ini, "[Output]`r`nMode=Simple`r`n`r`n[SimpleOutput]`r`nVBitrate=6000`r`n", (New-Object Text.UTF8Encoding($true))); $orig = [Convert]::ToBase64String([IO.File]::ReadAllBytes($ini))
+Set-Ini $ini 'Output' 'DynamicBitrate' 'true'; $v = Get-Ini $ini 'Output' 'DynamicBitrate'; Set-Ini $ini 'Output' 'DynamicBitrate' $null
+Check 'real OBS file edit and exact undo' ($v -eq 'true' -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ini)) -eq $orig)
+Remove-Item $ini
+function Invoke-Quiet { $script:Text }
+$script:Text = "  Minimum: 0x00000000", "  Maximum: 0x00000002", "    AC: 0x00000001", "    DC: 0x00000002"; Check 'power setting read' ((Get-PowerValue 'a' 'b' 'c') -eq 1)
+$script:Text = 'identifier              {current}', 'useplatformclock        Yes', 'disabledynamictick      No'; Check 'timer tweaks read' ((@(Get-BcdTweaks) | ForEach-Object { $_.Name }) -eq 'useplatformclock')
 if ($script:Bad) { "$($script:Bad) failed"; exit 1 } else { 'All passed' }

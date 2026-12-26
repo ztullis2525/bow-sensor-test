@@ -62,3 +62,25 @@ function Test-Weekly { $State.Demo.Weekly }
 function Set-Weekly([bool]$On, [string]$Script) { $State.Demo.Weekly = $On }
 function Show-Popup([string]$Text) { Write-Output $Text }
 function Open-App([string]$Url) { [Console]::WriteLine("OPEN $Url") }
+if (-not $State.Demo.Usb) {
+    $State.Demo.Usb = @{ '2a737441-1930-4402-8d77-b2bebba308a3' = 1; '501a4d13-42af-4429-9fd1-a8218c268e20' = 1 }
+    $State.Demo.Bcd = @{ useplatformclock = 'Yes' }; $State.Demo.Net = @{ '*EEE' = '1' }; $State.Demo.Broken = 1
+    $State.Demo.Reg['HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management|PagingFiles'] = @{ Value = @(); Kind = 'MultiString' }
+    $State.Demo.Ini = @{ 'SimpleOutput|StreamEncoder' = 'x264' }
+}
+function Get-PowerValue([string]$Scheme, [string]$Sub, [string]$Setting) { $State.Demo.Usb[$Sub] }
+function Set-PowerValue([string]$Scheme, [string]$Sub, [string]$Setting, [int]$Value) { $State.Demo.Usb[$Sub] = $Value }
+function Get-BcdTweaks { foreach ($k in @($State.Demo.Bcd.Keys)) { @{ Name = $k; Value = $State.Demo.Bcd[$k] } } }
+function Set-Bcd([string]$Name, [string]$Value) { if ($Value) { $State.Demo.Bcd[$Name] = $Value } else { $State.Demo.Bcd.Remove($Name) } }
+function Get-NetSavers { foreach ($k in @($State.Demo.Net.Keys)) { if ($State.Demo.Net[$k] -ne '0') { @{ Adapter = 'Ethernet'; Key = $k; Value = $State.Demo.Net[$k] } } } }
+function Set-NetSaver([string]$Adapter, [string]$Key, [string]$Value) { $State.Demo.Net[$Key] = $Value }
+function Get-BrokenDevices { if ($State.Demo.Broken) { @{ Name = 'Bluetooth Adapter'; Id = 'X'; Code = 10 } } }
+function Restart-Device([string]$Id) { $State.Demo.Broken = 0 }
+function Repair-WindowsFiles([scriptblock]$Say) { & $Say 'Checking every protected Windows file.'; Start-Sleep -Milliseconds $State.Pace }
+function Get-Ini([string]$File, [string]$Section, [string]$Key) { $State.Demo.Ini["$Section|$Key"] }
+function Set-Ini([string]$File, [string]$Section, [string]$Key, $Value) { if ($null -eq $Value) { $State.Demo.Ini.Remove("$Section|$Key") } else { $State.Demo.Ini["$Section|$Key"] = $Value } }
+function Get-Obs { @{ Profile = 'demo'; Running = $false; Render = 0.2; Encode = 6.4; Drop = 3.1 } }
+function Get-RawDiag {
+    @{ BlueScreens = 0; BlueCode = ''; PowerLoss = 1; Hardware = 0; GpuResets = 4; DiskErrors = 0; Throttled = 0; CrashApp = 'somegame.exe'; CrashCount = 6; Antivirus = @('Windows Defender'); MemoryIntegrity = $true
+        Nics = @(@{ Name = 'Intel(R) Ethernet Controller I225-V'; Wifi = $false; Mbps = 100 }); Helpers = @('iCUE', 'RTSS'); PcieNow = 16; PcieMax = 16; UpDays = 12; Broken = @(Get-BrokenDevices); Obs = (Get-Obs) }
+}

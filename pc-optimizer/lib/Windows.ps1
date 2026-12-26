@@ -340,3 +340,129 @@ function Open-App([string]$Url) {
     }
     Start-Process $Url
 }
+
+# ---------- Deeper settings ----------
+function Get-PowerValue([string]$Scheme, [string]$Sub, [string]$Setting) {
+    # The text is translated on some PCs, but the last two hex numbers are always plugged-in, then battery.
+    $h = [regex]::Matches(((Invoke-Quiet 'powercfg.exe' '/query', $Scheme, $Sub, $Setting) -join "`n"), '0x([0-9a-fA-F]{8})\b')
+    if ($h.Count -ge 2) { [Convert]::ToInt32($h[$h.Count - 2].Groups[1].Value, 16) } else { -1 }
+}
+function Set-PowerValue([string]$Scheme, [string]$Sub, [string]$Setting, [int]$Value) {
+    Invoke-Quiet 'powercfg.exe' '/setacvalueindex', $Scheme, $Sub, $Setting, "$Value" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Windows would not change that power setting.' }
+    if ((Get-PowerPlan) -eq $Scheme) { Invoke-Quiet 'powercfg.exe' '/setactive', $Scheme | Out-Null }
+}
+function Get-BcdTweaks {
+    foreach ($l in @(Invoke-Quiet 'bcdedit.exe' '/enum', '{current}')) {
+        if ($l -match '^(useplatformclock|useplatformtick|disabledynamictick)\s+(Yes)\s*$' -or $l -match '^(tscsyncpolicy)\s+(Legacy|Enhanced)\s*$') { @{ Name = $Matches[1]; Value = $Matches[2] } }
+    }
+}
+function Set-Bcd([string]$Name, [string]$Value) {
+    if ($Value) { Invoke-Quiet 'bcdedit.exe' '/set', '{current}', $Name, $Value | Out-Null } else { Invoke-Quiet 'bcdedit.exe' '/deletevalue', '{current}', $Name | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "Windows would not change the startup setting $Name." }
+}
+function Get-NetSavers {
+    foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.MediaType -eq '802.3' })) {
+        foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword '*EEE', 'EEELinkAdvertisement', 'EnableGreenEthernet', 'PowerSavingMode' -ErrorAction SilentlyContinue)) {
+            $v = [string]@($p.RegistryValue)[0]
+            if ($v -ne '0' -and @($p.ValidRegistryValues) -contains '0') { @{ Adapter = [string]$a.Name; Key = [string]$p.RegistryKeyword; Value = $v } }
+        }
+    }
+}
+function Set-NetSaver([string]$Adapter, [string]$Key, [string]$Value) { Set-NetAdapterAdvancedProperty -Name $Adapter -RegistryKeyword $Key -RegistryValue $Value -NoRestart -ErrorAction Stop }
+function Get-BrokenDevices {
+    # 22 is switched off on purpose, 24 and 45 are simply not plugged in.
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction SilentlyContinue)) {
+        if ($d.ConfigManagerErrorCode -in 22, 24, 45) { continue }
+        $n = [string]$d.Name; if (-not $n) { $n = 'Unknown device' }
+        @{ Name = $n; Id = [string]$d.PNPDeviceID; Code = [int]$d.ConfigManagerErrorCode }
+    }
+}
+function Restart-Device([string]$Id) { Invoke-Quiet 'pnputil.exe' '/restart-device', $Id | Out-Null }
+function Repair-WindowsFiles([scriptblock]$Say) {
+    $h = [string](Repair-WindowsImage -Online -ScanHealth -NoRestart -ErrorAction Stop).ImageHealthState
+    if ($h -eq 'Repairable') {
+        & $Say 'Damage found. Getting clean copies from Microsoft.'
+        $h = [string](Repair-WindowsImage -Online -RestoreHealth -NoRestart -ErrorAction Stop).ImageHealthState
+    }
+    if ($h -ne 'Healthy') { throw 'Windows is damaged in a way it could not repair by itself.' }
+    & $Say 'Checking every protected Windows file.'
+    Invoke-Quiet 'sfc.exe' '/scannow' | Out-Null
+}
+
+# ---------- OBS Studio ----------
+function Get-ObsProfile {
+    $root = Join-Path $env:APPDATA 'obs-studio'
+    foreach ($n in 'user.ini', 'global.ini') {
+        $f = Join-Path $root $n
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        $d = Get-Ini $f 'Basic' 'ProfileDir'
+        if ($d) { $p = Join-Path $root "basic\profiles\$d\basic.ini"; if (Test-Path -LiteralPath $p) { return $p } }
+    }
+}
+function Get-Obs {
+    $p = Get-ObsProfile
+    if (-not $p) { return $null }
+    $o = @{ Profile = [string]$p; Running = [bool](Get-Process obs64 -ErrorAction SilentlyContinue); Render = 0.0; Encode = 0.0; Drop = 0.0 }
+    $rx = @{ Render = 'rendering lag/stalls: \d+ \(([\d.]+)%\)'; Encode = 'encoding lag: [\d/]+ \(([\d.]+)%\)'; Drop = 'connection stalls: \d+ \(([\d.]+)%\)' }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:APPDATA 'obs-studio\logs') -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5)) {
+        try { $t = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction Stop } catch { continue }
+        foreach ($k in $rx.Keys) { foreach ($m in [regex]::Matches("$t", $rx[$k])) { $o[$k] = [math]::Max($o[$k], [double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) } }
+    }
+    $o
+}
+function Read-IniFile([string]$File) {
+    $b = [IO.File]::ReadAllBytes($File)
+    $bom = $b.Length -ge 3 -and $b[0] -eq 239 -and $b[1] -eq 187 -and $b[2] -eq 191
+    $t = (New-Object Text.UTF8Encoding($false)).GetString($b).TrimStart([char]0xFEFF)
+    @{ Bom = $bom; Lines = @($t -split "`r?`n") }
+}
+function Get-Ini([string]$File, [string]$Section, [string]$Key) {
+    $in = $false
+    foreach ($l in (Read-IniFile $File).Lines) {
+        if ($l -match '^\s*\[(.+)\]\s*$') { $in = ($Matches[1] -eq $Section) }
+        elseif ($in -and $l.StartsWith("$Key=")) { return $l.Substring($Key.Length + 1) }
+    }
+}
+function Set-Ini([string]$File, [string]$Section, [string]$Key, $Value) {
+    # A null value removes the line.
+    $r = Read-IniFile $File; $out = New-Object Collections.ArrayList; $in = $false; $done = $null -eq $Value
+    foreach ($l in $r.Lines) {
+        if ($l -match '^\s*\[(.+)\]\s*$') {
+            [void]$out.Add($l); $in = ($Matches[1] -eq $Section)
+            if ($in -and -not $done) { [void]$out.Add("$Key=$Value"); $done = $true }
+        } elseif ($in -and $l.StartsWith("$Key=")) { continue }
+        else { [void]$out.Add($l) }
+    }
+    if (-not $done) { [void]$out.Add("[$Section]"); [void]$out.Add("$Key=$Value") }
+    [IO.File]::WriteAllText($File, ($out.ToArray() -join "`r`n"), (New-Object Text.UTF8Encoding([bool]$r.Bom)))
+}
+
+# ---------- Evidence of trouble ----------
+function Get-RawDiag {
+    $since = (Get-Date).AddDays(-30)
+    $ev = { param($log, $prov, $ids)
+        try { @(Get-WinEvent -FilterHashtable @{ LogName = $log; ProviderName = $prov; Id = $ids; StartTime = $since } -MaxEvents 200 -ErrorAction Stop) } catch { @() } }
+    $apps = @(& $ev 'Application' 'Application Error' 1000 | ForEach-Object { [string]$_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending)
+    $bs = @(& $ev 'System' 'Microsoft-Windows-WER-SystemErrorReporting' 1001)
+    $code = ''; if ($bs.Count -and $bs[0].Message -match '(0x[0-9a-fA-F]{8})') { $code = $Matches[1] }
+    $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Where-Object { ([int]$_.productState -band 0x1000) -ne 0 } | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
+    $dg = Get-CimInstance -Namespace root/Microsoft/Windows/DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
+    $nic = @(foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
+        if ($a.MediaType -notin '802.3', 'Native 802.11') { continue }
+        @{ Name = [string]$a.InterfaceDescription; Wifi = ($a.MediaType -ne '802.3'); Mbps = [math]::Round([double]$a.ReceiveLinkSpeed / 1000000) }
+    })
+    $known = 'RTSS|MSIAfterburner|iCUE|ArmouryCrate|LightingService|Nahimic|Overwolf|NZXT CAM|SignalRgb|RazerCentral|Razer Synapse|wallpaper(32|64)|GameOverlayUI'
+    $run = @(Get-Process | Where-Object { $_.ProcessName -match $known } | ForEach-Object { $_.ProcessName } | Select-Object -Unique)
+    $wid = @(0, 0); $exe = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    if (Test-Path -LiteralPath $exe) { $l = @(Invoke-Quiet $exe '--query-gpu=pcie.link.width.current,pcie.link.width.max', '--format=csv,noheader,nounits')[0]; if ("$l" -match '^\s*(\d+)\s*,\s*(\d+)') { $wid = @([int]$Matches[1], [int]$Matches[2]) } }
+    $top = ''; $topN = 0; if ($apps.Count) { $top = [string]$apps[0].Name; $topN = [int]$apps[0].Count }
+    @{
+        BlueScreens = $bs.Count; BlueCode = $code; PowerLoss = @(& $ev 'System' 'Microsoft-Windows-Kernel-Power' 41).Count
+        Hardware = @(& $ev 'System' 'Microsoft-Windows-WHEA-Logger' @(17, 18, 19, 20, 47)).Count; GpuResets = @(& $ev 'System' 'Display' 4101).Count
+        DiskErrors = @(& $ev 'System' 'disk' @(7, 51, 153)).Count; Throttled = @(& $ev 'System' 'Microsoft-Windows-Kernel-Processor-Power' 37 | ForEach-Object { $_.TimeCreated.Date } | Select-Object -Unique).Count
+        CrashApp = $top; CrashCount = $topN; Antivirus = $av; MemoryIntegrity = [bool]($dg -and @($dg.SecurityServicesRunning) -contains 2)
+        Nics = $nic; Helpers = $run; PcieNow = $wid[0]; PcieMax = $wid[1]; UpDays = [math]::Floor(((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalDays)
+        Broken = @(Get-BrokenDevices); Obs = (Get-Obs)
+    }
+}

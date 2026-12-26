@@ -4,10 +4,10 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $State = [hashtable]::Synchronized(@{
     Phase = 'idle'; JobMode = ''; Step = ''; Steps = @(); Log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList)); Error = ''
-    Specs = @(); Findings = @(); Guide = $null; Undo = @(); Prompt = $null; Answer = ''; Monitor = $null; NeedRestart = $false
+    Specs = @(); Findings = @(); Passed = @(); Guide = $null; Undo = @(); Prompt = $null; Answer = ''; Monitor = $null; NeedRestart = $false
     BitLocker = $false; BitLockerKnown = $false; Quit = $false; IsDemo = [bool]$Demo; Pace = $Pace; Demo = $null; Weekly = $false; BiosRestart = $false
 })
-$libs = @('Windows.ps1', 'Core.ps1', 'Bios.ps1') | ForEach-Object { Join-Path (Join-Path $root 'lib') $_ }
+$libs = @('Windows.ps1', 'Core.ps1', 'Diagnose.ps1', 'Bios.ps1') | ForEach-Object { Join-Path (Join-Path $root 'lib') $_ }
 if ($Demo) { $libs += Join-Path (Join-Path $root 'lib') 'Demo.ps1' }
 foreach ($l in $libs) { . $l }
 
@@ -80,7 +80,7 @@ try {
             $busy = -not $job.Handle.IsCompleted
             if ($path -eq '/api/state' -and $q.HttpMethod -eq 'GET') {
                 $out = @{ Busy = $busy; Log = @($State.Log.ToArray()) }
-                foreach ($k in 'Phase', 'JobMode', 'Step', 'Steps', 'Error', 'Specs', 'Findings', 'Guide', 'Undo', 'Prompt', 'Monitor', 'NeedRestart', 'BitLocker', 'BitLockerKnown', 'IsDemo', 'Weekly', 'BiosRestart') { $out[$k] = $State[$k] }
+                foreach ($k in 'Phase', 'JobMode', 'Step', 'Steps', 'Error', 'Specs', 'Findings', 'Passed', 'Guide', 'Undo', 'Prompt', 'Monitor', 'NeedRestart', 'BitLocker', 'BitLockerKnown', 'IsDemo', 'Weekly', 'BiosRestart') { $out[$k] = $State[$k] }
                 Send-Json $ctx 200 $out; continue
             }
             if ($q.HttpMethod -ne 'POST' -or $q.ContentLength64 -gt 4096) { Send-Json $ctx 404 @{ Error = 'Not found' }; continue }

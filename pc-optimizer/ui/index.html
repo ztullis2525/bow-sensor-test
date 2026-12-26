@@ -20,7 +20,7 @@ nav button{border:0;background:none;border-radius:8px 8px 0 0;color:var(--dim);w
 .bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:currentColor}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}th{color:var(--dim);font-size:14px}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ol,ul{margin:8px 0 0;padding-left:24px}li+li{margin-top:4px}a{color:var(--go)}
-.log{max-height:230px;overflow:auto;font-size:15px}.log div+div{margin-top:4px}.sect{margin:26px 0 10px}
+.log{max-height:230px;overflow:auto;font-size:15px}.log div+div{margin-top:4px}.sect{margin:26px 0 10px}summary{cursor:pointer;font-weight:600}details+details{margin-top:12px}
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);max-width:520px;padding:26px}dialog::backdrop{background:#000a}dialog p{margin-top:10px}
 </style></head><body><main>
@@ -50,12 +50,19 @@ function ask(title, text, yes, fn) {
   const d = $('dlg'); d.replaceChildren(h('h2', {}, title), arr(text).map(t => h('p', {}, t)).reduce((f, n) => (f.append(n), f), document.createDocumentFragment()),
     h('div', { class: 'row' }, h('button', { class: 'go', on: () => { d.close(); fn(); } }, yes), h('button', { on: () => d.close() }, 'Cancel'))); d.showModal();
 }
+const MYTHS = [['Turning off antivirus or other Windows security.', 'The risk is far bigger than the gain, and some games refuse to run without it.'],
+  ['Forcing HPET or other timers.', 'People report opposite results. If a guide or booster app forced them on, Deep Dive removes them.'],
+  ['Network registry tweaks.', 'NetworkThrottlingIndex and similar have no solid test results behind them.'],
+  ['Memory cleaners.', 'They push useful data out of memory, so games have to load it again.'],
+  ['Clearing shader caches every time.', 'Games then rebuild them, which causes the stutter you wanted to avoid. Only useful after graphics glitches.'],
+  ['Stripping out Windows services.', 'Often breaks updates, game stores or controllers, usually for no measurable speed.'],
+  ['Turning off multiplane overlay (MPO).', 'It can help flickering on some PCs, but users report the old switch no longer works on newer Windows 11.']];
 const TABS = [['work', 'What it did'], ['monitor', 'Live monitor'], ['bios', 'BIOS & overclocking'], ['pc', 'My PC'], ['undo', 'Undo']];
-const STATUS = { waiting: ['Waiting', 'idle'], working: ['Working...', 'warn'], fixed: ['Fixed', 'good'], ok: ['Already good', 'good'], found: ['Can be improved', 'warn'], na: ['Not needed', 'idle'], skipped: ['Skipped', 'warn'], failed: ['Not changed', 'bad'] };
+const STATUS = { waiting: ['Waiting', 'idle'], working: ['Working...', 'warn'], fixed: ['Fixed', 'good'], done: ['Done', 'good'], ok: ['Already good', 'good'], found: ['Can be improved', 'warn'], na: ['Not needed', 'idle'], skipped: ['Skipped', 'warn'], failed: ['Not changed', 'bad'] };
 
 function banner() {
   const st = arr(S.Steps), n = s => st.filter(x => x.Status === s).length, b = S.Busy;
-  let t = 'Deep Dive Optimization', p = 'Press one button. It protects your PC, checks the parts, fixes the settings that are holding it back, updates drivers through Windows, and explains each step. You can undo the setting changes.';
+  let t = 'Deep Dive Optimization', p = 'Press one button. It protects your PC, checks the parts, fixes the settings that are holding it back, repairs Windows, updates drivers, and explains each step. Allow up to an hour. You can undo the setting changes.';
   if (b && S.Phase === 'working') { t = S.Step || 'Working'; p = S.JobMode === 'undo' ? 'Please keep this window open.' : `Step ${Math.min(st.length, st.filter(x => !['waiting', 'working'].includes(x.Status)).length + 1)} of ${st.length || '...'}. You can keep this window open and watch. Nothing else is needed from you unless a question appears.`; }
   else if (S.Phase === 'failed') { t = 'It stopped'; p = S.Error; }
   else if (S.Phase === 'done' && S.JobMode === 'undo') { t = 'Your old settings are back'; p = 'Restart your PC when it suits you, so everything goes back fully.'; }
@@ -73,9 +80,11 @@ const V = {
   work() {
     const st = arr(S.Steps), fd = arr(S.Findings);
     return h('div', {}, st.length ? h('div', { class: 'stack' }, st.map(s => h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, s.Title), h('span', { class: 'tag ' + STATUS[s.Status][1] }, STATUS[s.Status][0])),
-      s.Now && h('p', {}, s.Want && s.Status !== 'ok' ? `${s.Now} \u2192 ${s.Want}` : s.Now), ['fixed', 'found', 'working', 'failed', 'skipped'].includes(s.Status) && h('p', { class: 'dim sm' }, s.Why), s.Note && h('p', { class: 'sm' }, s.Note)))) :
+      s.Now && h('p', {}, s.Want && s.Status !== 'ok' ? `${s.Now} \u2192 ${s.Want}` : s.Now), ['fixed', 'done', 'found', 'working', 'failed', 'skipped'].includes(s.Status) && h('p', { class: 'dim sm' }, s.Why), s.Note && h('p', { class: 'sm' }, s.Note)))) :
       h('div', { class: 'card' }, h('h3', {}, 'Nothing has been changed yet'), h('p', { class: 'dim' }, 'Each step will be listed here in plain English as it happens.')),
       fd.length ? [h('h2', { class: 'sect' }, 'Worth knowing'), h('div', { class: 'stack' }, fd.map(finding))] : '',
+      arr(S.Passed).length ? h('details', { class: 'card sect' }, h('summary', {}, `${arr(S.Passed).length} other checks came back fine`), h('p', { class: 'dim' }, arr(S.Passed).join(', ') + '.')) : '',
+      h('details', { class: 'card' }, h('summary', {}, 'Popular tweaks this app leaves alone, and why'), h('ul', {}, MYTHS.map(m => h('li', {}, h('strong', {}, m[0] + ' '), m[1])))),
       arr(S.Log).length ? [h('h2', { class: 'sect' }, 'Step by step'), h('div', { class: 'card log', id: 'log', tabindex: 0 }, arr(S.Log).map(l => h('div', { class: l.Kind === 'info' ? '' : l.Kind }, h('span', { class: 'dim' }, l.Time + '  '), l.Text)))] : '');
   },
   monitor() {
@@ -108,7 +117,7 @@ function draw(force) {
   if (force) drawn = {};
   part('top', [S.Phase, S.JobMode, S.Step, S.Busy, S.Error, S.NeedRestart, arr(S.Steps).map(x => x.Status), note], banner);
   part('tabs', tab, () => $('tabs').replaceChildren(...TABS.map(([k, n]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), on: () => { tab = k; draw(true); } }, n))));
-  const need = { work: [S.Steps, S.Findings, S.Log], monitor: [S.Monitor, S.Weekly, S.Busy], bios: [S.Guide, S.Busy, S.BiosRestart, S.BitLocker], pc: S.Specs, undo: [S.Undo, S.Busy] }[tab];
+  const need = { work: [S.Steps, S.Findings, S.Passed, S.Log], monitor: [S.Monitor, S.Weekly, S.Busy], bios: [S.Guide, S.Busy, S.BiosRestart, S.BitLocker], pc: S.Specs, undo: [S.Undo, S.Busy] }[tab];
   part('view', [tab, need], () => { $('view').replaceChildren(V[tab]()); const l = $('log'); if (l) l.scrollTop = l.scrollHeight; });
   const p = S.Prompt, d = $('dlg');
   if (p && p.Id !== promptId) {
