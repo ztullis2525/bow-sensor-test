@@ -19,7 +19,7 @@ It makes a restore point (and stops if it cannot), then works through 19 steps a
 - **Upkeep:** old temporary files, SSD trim, Windows file repair (DISM and SFC), devices that are not working, non-graphics drivers from Windows Update
 - **Streaming:** reads recent OBS logs and changes the encoder or bitrate mode only if frames were being lost
 
-It also runs up to 29 checks, including a month of crash, hardware, drive and graphics-driver error records, and explains what it finds.
+It also runs up to 28 checks, including a month of crash, hardware, drive and graphics-driver error records, and explains what it finds.
 
 Settings changes are re-checked and can be undone one by one or all at once.
 
