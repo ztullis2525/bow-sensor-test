@@ -57,7 +57,7 @@ const MYTHS = [['Turning off antivirus or other Windows security.', 'The risk is
   ['Clearing shader caches every time.', 'Games then rebuild them, which causes the stutter you wanted to avoid. Only useful after graphics glitches.'],
   ['Stripping out Windows services.', 'Often breaks updates, game stores or controllers, usually for no measurable speed.'],
   ['Turning off multiplane overlay (MPO).', 'It can help flickering on some PCs, but users report the old switch no longer works on newer Windows 11.']];
-const TABS = [['work', 'What it did'], ['monitor', 'Live monitor'], ['bios', 'BIOS & overclocking'], ['pc', 'My PC'], ['undo', 'Undo']];
+const TABS = [['work', 'What it did'], ['events', 'What went wrong'], ['storage', 'Drives & upgrades'], ['monitor', 'Live monitor'], ['bios', 'BIOS & overclocking'], ['pc', 'My PC'], ['undo', 'Undo']];
 const STATUS = { waiting: ['Waiting', 'idle'], working: ['Working...', 'warn'], fixed: ['Fixed', 'good'], done: ['Done', 'good'], ok: ['Already good', 'good'], found: ['Can be improved', 'warn'], na: ['Not needed', 'idle'], skipped: ['Skipped', 'warn'], failed: ['Not changed', 'bad'] };
 
 function banner() {
@@ -67,7 +67,7 @@ function banner() {
   else if (S.Phase === 'failed') { t = 'It stopped'; p = S.Error; }
   else if (S.Phase === 'done' && S.JobMode === 'undo') { t = 'Your old settings are back'; p = 'Restart your PC when it suits you, so everything goes back fully.'; }
   else if (S.Phase === 'done' && S.JobMode === 'scan') { t = n('found') ? `${n('found')} thing${n('found') > 1 ? 's' : ''} can be improved` : 'Your settings look great'; p = 'Nothing was changed. Press Deep Dive to fix what was found.'; }
-  else if (S.Phase === 'done') { t = n('fixed') ? `Done. ${n('fixed')} improvement${n('fixed') > 1 ? 's' : ''} made` : 'Done. Nothing needed changing'; p = (S.NeedRestart ? 'Restart your PC when it suits you, to finish. ' : '') + 'Next, see BIOS & overclocking below for the speed only you can unlock.'; }
+  else if (S.Phase === 'done') { t = n('fixed') ? `Done. ${n('fixed')} improvement${n('fixed') > 1 ? 's' : ''} made` : 'Done. Nothing needed changing'; p = (S.NeedRestart ? 'Restart your PC when it suits you, to finish. ' : '') + (S.Events && S.Events.Level === 'bad' ? 'Next, open What went wrong, because the event log shows a problem.' : 'Next, see BIOS & overclocking below for the speed only you can unlock.'); }
   const again = S.Phase === 'done' || S.Phase === 'failed';
   $('top').replaceChildren(h('h2', {}, t), h('p', {}, p), note && h('p', { class: 'bad' }, note),
     h('div', { class: 'row' }, h('button', { class: 'go', disabled: b, on: () => start('deep') }, b ? 'Working...' : again && S.JobMode === 'deep' ? 'Run Deep Dive again' : 'Start Deep Dive'),
@@ -76,7 +76,27 @@ function banner() {
 }
 const finding = f => h('div', { class: 'card' }, h('h3', { class: f.Level }, f.Title), h('p', {}, f.Text),
   f.Link === 'bios' ? h('button', { on: () => { tab = 'bios'; draw(true); } }, 'Show me how') : f.Link && h('p', {}, h('a', { href: f.Link, target: '_blank', rel: 'noreferrer' }, f.Link.startsWith('http') ? 'Open the official page' : 'Open Windows Settings')));
+const fold = (t, ...k) => h('details', { class: 'card' }, h('summary', {}, t), ...k);
+const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noreferrer' }, t);
 const V = {
+  events() {
+    const e = S.Events; if (!e) return h('div', { class: 'card' }, 'Reading the event log...');
+    return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h2', { class: e.Level }, e.Headline), h('p', { class: 'dim' }, 'Windows keeps a diary of everything that goes wrong. This is the last 30 days of it, in plain English.')),
+      arr(e.Cards).map(c => h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, c.Title), h('span', { class: 'tag ' + c.Level }, c.Say)),
+        h('p', { class: 'dim sm' }, `${c.Count} record${c.Count > 1 ? 's' : ''}. Latest: ${c.Last}. ${c.Sure}`), h('ul', {}, arr(c.Texts).map(t => h('li', {}, t))),
+        c.Driver && h('p', { class: 'warn' }, c.Driver), arr(c.Steps).length ? [h('p', {}, h('strong', {}, 'What to do, in order')), h('ol', {}, arr(c.Steps).map(t => h('li', {}, t)))] : '')),
+      arr(e.Unknown).length ? fold('Records this app does not recognize', h('p', { class: 'dim' }, 'These may be harmless. Windows\u2019 own words are shown.'), arr(e.Unknown).map(u => h('p', {}, h('strong', {}, `${u.Title} (${u.Count})`), ' ', u.Text, ' ', link(u.Link, 'Look it up')))) : '',
+      e.Noise ? h('p', { class: 'dim' }, `${e.Noise} routine records were left out. They look scary in Event Viewer but are normal on healthy PCs.`) : '');
+  },
+  storage() {
+    const s = S.Storage; if (!s) return h('div', { class: 'card' }, 'Looking at your drives...');
+    const p = S.Play;
+    return h('div', { class: 'stack' }, h('h2', {}, 'What would help most, in order'), h('div', { class: 'card' }, h('table', {}, arr(S.Upgrades).map((u, i) => h('tr', {}, h('td', { class: 'n' }, i + 1 + '.'), h('td', {}, h('strong', {}, u.Title), h('div', {}, u.Why), h('div', { class: 'dim sm' }, u.Sure)), h('td', { class: 'n' }, u.Cost))))),
+      p && h('div', { class: 'card' }, h('h3', {}, `Measured while you played ${p.Game}`), h('p', {}, `${p.Minutes} min. Graphics card at its limit ${p.GpuHigh}% of the time. Memory peaked at ${p.RamMax}%.` + (p.TempMax >= 0 ? ` Graphics card peaked at ${p.TempMax} C.` : ''))),
+      h('h2', { class: 'sect' }, 'Your drives'), h('div', { class: 'gauges' }, arr(s.Drives).map(d => h('div', { class: 'card' }, h('div', { class: 'dim sm' }, `${d.Name}${d.System ? ' (Windows)' : ''}`), h('div', { class: 'big' }, `${d.FreeGB} GB free`), h('div', { class: 'bar ' + d.Level }, h('i', { width: d.Used + '%' })), h('p', { class: 'sm ' + (d.Level === 'good' ? 'dim' : d.Level) }, `${d.Used}% full. ${d.Text}`)))),
+      arr(s.Tips).length ? h('div', { class: 'card' }, h('h3', {}, 'Best moves'), h('ul', {}, arr(s.Tips).map(t => h('li', {}, t)))) : '',
+      h('h2', { class: 'sect' }, 'Your games'), s.Any ? h('div', { class: 'card' }, h('table', {}, h('tr', {}, ['Game', 'Size', 'Drive', 'Advice'].map(x => h('th', {}, x))), arr(s.Games).map(g => h('tr', {}, h('td', {}, g.Name), h('td', { class: 'n' }, g.GB + ' GB'), h('td', {}, g.Drive), h('td', {}, h('strong', { class: g.Level }, g.Action), h('div', { class: 'dim sm' }, g.Why)))))) : h('div', { class: 'card dim' }, 'No Steam or Epic games were found.'));
+  },
   work() {
     const st = arr(S.Steps), fd = arr(S.Findings);
     return h('div', {}, st.length ? h('div', { class: 'stack' }, st.map(s => h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, s.Title), h('span', { class: 'tag ' + STATUS[s.Status][1] }, STATUS[s.Status][0])),
@@ -90,8 +110,8 @@ const V = {
   monitor() {
     const m = S.Monitor; if (!m) return h('div', { class: 'card' }, 'Reading your PC...');
     return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', { class: m.Ok ? 'good' : 'warn' }, m.Message)),
-      h('div', { class: 'gauges' }, arr(m.Gauges).map(g => h('div', { class: 'card' }, h('div', { class: 'dim sm' }, g.Name), h('div', { class: 'big' }, g.Value), g.Pct >= 0 && h('div', { class: 'bar ' + g.Level }, h('i', { width: g.Pct + '%' })), g.Level !== 'good' && h('div', { class: 'tag ' + g.Level }, g.Level === 'bad' ? 'Too high' : 'High')))),
-      h('div', { class: 'card' }, h('h3', {}, 'What is running now'), h('table', {}, h('tr', {}, ['App', 'Processor', 'Memory', 'In plain words'].map(x => h('th', {}, x))), arr(m.Apps).map(a => h('tr', {}, h('td', {}, a.Name), h('td', { class: 'n' }, a.Cpu + '%'), h('td', { class: 'n' }, a.MB >= 1000 ? (a.MB / 1000).toFixed(1) + ' GB' : a.MB + ' MB'), h('td', { class: a.Level === 'warn' ? 'warn' : 'dim' }, a.Text))))),
+      h('div', { class: 'gauges' }, arr(m.Gauges).map(g => h('div', { class: 'card' }, h('div', { class: 'dim sm' }, g.Name), h('div', { class: 'big' }, g.Value), g.Pct >= 0 && h('div', { class: 'bar ' + g.Level }, h('i', { width: g.Pct + '%' })), g.Note && h('div', { class: 'dim sm' }, g.Note), g.Level !== 'good' && h('div', { class: 'tag ' + g.Level }, g.Level === 'bad' ? 'Too high' : 'High')))),
+      h('div', { class: 'card' }, h('h3', {}, 'What is running now'), h('table', {}, h('tr', {}, ['App', 'Processor', 'Memory', 'In plain words'].map(x => h('th', {}, x))), arr(m.Apps).map(a => h('tr', {}, h('td', {}, a.Name), h('td', { class: 'n' }, a.Cpu + '%'), h('td', { class: 'n' }, a.MB >= 1000 ? (a.MB / 1000).toFixed(1) + ' GB' : a.MB + ' MB'), h('td', { class: a.Level === 'warn' ? 'warn' : 'dim' }, a.Text, a.Info && h('div', { class: 'dim sm' }, a.Info)))))),
       h('div', { class: 'card' }, h('div', { class: 'head' }, h('h3', {}, 'Weekly check'), h('button', { disabled: S.Busy, on: () => act('weekly', { on: !S.Weekly }) }, S.Weekly ? 'Turn off' : 'Turn on')), h('p', { class: 'dim' }, S.Weekly ? 'On. Every Saturday it looks for problems and only speaks up if it finds some. Keep this folder where it is.' : 'Checks your PC every Saturday and only speaks up if it finds something. It never changes anything by itself.')));
   },
   bios() {
@@ -104,7 +124,7 @@ const V = {
       arr(g.Notes).map(n => h('p', { class: 'dim' }, n)), h('h2', { class: 'sect' }, 'BIOS settings'), arr(g.Cards).map(card), h('h2', { class: 'sect' }, 'Overclocking'), h('p', { class: 'dim' }, 'Optional. Do the BIOS settings first, because they usually help more.'), arr(g.Overclock).map(card),
       h('div', { class: 'card' }, h('h3', {}, 'House rules'), h('ul', {}, arr(g.Rules).map(x => h('li', {}, x)))), h('div', { class: 'card' }, h('h3', {}, 'If the PC will not start afterwards'), h('ol', {}, arr(g.Rescue).map(x => h('li', {}, x)))));
   },
-  pc() { return h('div', { class: 'card' }, h('table', {}, arr(S.Specs).map(s => h('tr', {}, h('th', {}, s.Name), h('td', {}, s.Value))))); },
+  pc() { return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('table', {}, arr(S.Specs).map(s => h('tr', {}, h('th', {}, s.Name), h('td', {}, s.Value))))), arr(S.Links).length ? h('div', { class: 'card' }, h('h3', {}, 'Guides for your exact parts'), h('p', { class: 'dim sm' }, 'These open a search with the part name. Anyone can post a guide, so be wary of downloads and of anyone telling you to raise voltage.'), h('table', {}, arr(S.Links).map(l => h('tr', {}, h('td', {}, l.Name), h('td', {}, link(l.Guide, 'YouTube')), h('td', {}, link(l.Web, 'Web')))))) : ''); },
   undo() {
     const u = arr(S.Undo); if (!u.length) return h('div', { class: 'card' }, h('h3', {}, 'Nothing to undo'), h('p', { class: 'dim' }, 'Settings this app changes will be listed here.'));
     return h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', {}, 'Put everything back'), h('p', { class: 'dim' }, 'Returns every setting below to how it was. Cleared leftovers and new drivers are not covered. For drivers, use the Windows restore point called "Before PC Optimizer".'), h('button', { class: 'go', disabled: S.Busy, on: () => start('undo') }, 'Undo everything')),
@@ -117,7 +137,7 @@ function draw(force) {
   if (force) drawn = {};
   part('top', [S.Phase, S.JobMode, S.Step, S.Busy, S.Error, S.NeedRestart, arr(S.Steps).map(x => x.Status), note], banner);
   part('tabs', tab, () => $('tabs').replaceChildren(...TABS.map(([k, n]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), on: () => { tab = k; draw(true); } }, n))));
-  const need = { work: [S.Steps, S.Findings, S.Passed, S.Log], monitor: [S.Monitor, S.Weekly, S.Busy], bios: [S.Guide, S.Busy, S.BiosRestart, S.BitLocker], pc: S.Specs, undo: [S.Undo, S.Busy] }[tab];
+  const need = { work: [S.Steps, S.Findings, S.Passed, S.Log], monitor: [S.Monitor, S.Weekly, S.Busy], events: S.Events, storage: [S.Storage, S.Upgrades, S.Play], bios: [S.Guide, S.Busy, S.BiosRestart, S.BitLocker], pc: [S.Specs, S.Links], undo: [S.Undo, S.Busy] }[tab];
   part('view', [tab, need], () => { $('view').replaceChildren(V[tab]()); const l = $('log'); if (l) l.scrollTop = l.scrollHeight; });
   const p = S.Prompt, d = $('dlg');
   if (p && p.Id !== promptId) {

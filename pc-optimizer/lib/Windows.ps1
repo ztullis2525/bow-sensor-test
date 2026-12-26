@@ -466,3 +466,74 @@ function Get-RawDiag {
         Broken = @(Get-BrokenDevices); Obs = (Get-Obs)
     }
 }
+
+# ---------- Event log, drives and games ----------
+function Get-EventDetail($E, $DiskNames, $PciNames) {
+    # The one thing in each record that says which part or app it is about.
+    $p = { param($i) if ($E.Properties.Count -gt $i) { [string]$E.Properties[$i].Value } else { '' } }
+    switch -Regex ("$($E.ProviderName)|$($E.Id)") {
+        '^Application Error\|1000$' { return "$(& $p 0)|$(& $p 3)" }
+        '^Application Hang\|1002$' { return "$(& $p 0)|" }
+        '^Service Control Manager\|(7000|7009|7011|7031|7034)$' { $n = & $p 0; if ($E.Id -in 7009, 7011) { $n = & $p 1 }; return $n }
+        'SystemErrorReporting\|1001$' { if ((& $p 0) -match '0x[0-9a-fA-F]{8}') { return $Matches[0].ToLower() }; return '' }
+        'Kernel-Power\|41$' { $c = 0; [void][int]::TryParse((& $p 0), [ref]$c); if ($c) { return 'bugcheck' }; return '' }
+        'WHEA-Logger\|' { if ($E.ToXml() -match 'VEN_([0-9A-Fa-f]{4})&amp;DEV_([0-9A-Fa-f]{4})') { $k = "$($Matches[1])$($Matches[2])".ToUpper(); if ($PciNames[$k]) { return $PciNames[$k] } }; return '' }
+        '^disk\|' { if ("$($E.Properties | ForEach-Object { $_.Value })" -match 'Harddisk(\d+)') { if ($DiskNames[$Matches[1]]) { return $DiskNames[$Matches[1]] } }; return '' }
+        'Kernel-PnP\|(219|411|442)$' { $n = & $p 1; if ($n -match '^\\Driver\\(.+)') { return $Matches[1] }; return '' }
+    }
+    ''
+}
+function Get-RawEvents {
+    $since = (Get-Date).AddDays(-30); $dn = @{}; $pn = @{}
+    foreach ($d in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) { $dn["$($d.DeviceId)"] = [string]$d.FriendlyName }
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -Filter "PNPDeviceID LIKE 'PCI%'" -ErrorAction SilentlyContinue)) { if ($d.PNPDeviceID -match 'VEN_(\w{4})&DEV_(\w{4})') { $pn["$($Matches[1])$($Matches[2])".ToUpper()] = [string]$d.Name } }
+    $ev = @()
+    try { $ev += @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2, 3; StartTime = $since } -MaxEvents 4000 -ErrorAction Stop) } catch { $ev += @() }
+    try { $ev += @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', 'Application Hang'; Id = 1000, 1002; StartTime = $since } -MaxEvents 1000 -ErrorAction Stop) } catch { $ev += @() }
+    $g = @{}
+    foreach ($e in $ev) {
+        $det = [string](Get-EventDetail $e $dn $pn); $k = "$($e.ProviderName)|$($e.Id)|$det"
+        if (-not $g[$k]) { $g[$k] = @{ Provider = [string]$e.ProviderName; Id = [int]$e.Id; Detail = $det; Count = 0; Last = $e.TimeCreated; Days = @{}; Text = [string]$e.Message } }
+        $g[$k].Count++; $g[$k].Days[$e.TimeCreated.ToString('yyyy-MM-dd')] = 1
+        if ($e.TimeCreated -gt $g[$k].Last) { $g[$k].Last = $e.TimeCreated }
+    }
+    foreach ($v in $g.Values) { $t = ($v.Text -replace '\s+', ' ').Trim(); if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + '...' }; $v.Text = $t; $v.Days = $v.Days.Count; $v }
+}
+function Get-DriverDates {
+    # Newest driver date for each kind of part the event log can point to.
+    foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DriverDate -and $_.DeviceClass -in 'NET', 'MEDIA', 'BLUETOOTH', 'SCSIADAPTER', 'HDC', 'DISPLAY' })) {
+        if ("$($d.DriverProviderName)" -eq 'Microsoft' -or "$($d.DeviceID)" -notmatch '^(PCI|USB|HDAUDIO)') { continue }
+        @{ Class = [string]$d.DeviceClass; Name = [string]$d.DeviceName; Date = $d.DriverDate.ToString('yyyy-MM-dd') }
+    }
+}
+function Get-RawVolumes {
+    foreach ($v in @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.Size -gt 1GB })) {
+        $n = (Get-Partition -DriveLetter $v.DriveLetter -ErrorAction SilentlyContinue).DiskNumber
+        $d = Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { "$($_.DeviceId)" -eq "$n" } | Select-Object -First 1
+        $kind = 'Unknown'
+        if ($d) { if ("$($d.BusType)" -eq 'NVMe') { $kind = 'NVMe' } elseif ("$($d.MediaType)" -eq 'SSD') { $kind = 'SATA SSD' } elseif ("$($d.MediaType)" -eq 'HDD') { $kind = 'Hard drive' }; if ("$($d.BusType)" -eq 'USB') { $kind = 'USB drive' } }
+        @{ Letter = "$($v.DriveLetter):"; Kind = $kind; Disk = [string]$d.FriendlyName; SizeGB = [math]::Round($v.Size / 1GB); FreeGB = [math]::Round($v.SizeRemaining / 1GB); System = ("$($v.DriveLetter):" -eq $env:SystemDrive) }
+    }
+}
+function Get-RawGames {
+    $steam = (Get-Reg 'HKLM\SOFTWARE\WOW6432Node\Valve\Steam' 'InstallPath').Value
+    if ($steam -and (Test-Path -LiteralPath $steam)) {
+        $libs = @([string]$steam); $f = Join-Path $steam 'steamapps\libraryfolders.vdf'
+        if (Test-Path -LiteralPath $f) { foreach ($m in [regex]::Matches([IO.File]::ReadAllText($f), '"path"\s+"([^"]+)"')) { $libs += $m.Groups[1].Value.Replace('\\', '\') } }
+        foreach ($l in @($libs | ForEach-Object { $_.TrimEnd('\').ToLower() } | Select-Object -Unique)) {
+            foreach ($a in @(Get-ChildItem -Path (Join-Path $l 'steamapps') -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue)) {
+                $t = [IO.File]::ReadAllText($a.FullName); $v = @{}
+                foreach ($k in 'name', 'installdir', 'SizeOnDisk', 'LastPlayed') { if ($t -match "`"$k`"\s+`"([^`"]*)`"") { $v[$k] = $Matches[1] } }
+                if (-not $v.name -or $v.name -match 'Steamworks|Proton|Steam Linux|SteamVR') { continue }
+                $lp = ''; if ([long]"0$($v.LastPlayed)" -gt 0) { $lp = [DateTimeOffset]::FromUnixTimeSeconds([long]$v.LastPlayed).LocalDateTime.ToString('yyyy-MM-dd') }
+                @{ Name = [string]$v.name; GB = [math]::Round([double]"0$($v.SizeOnDisk)" / 1GB, 1); Drive = $l.Substring(0, 2).ToUpper(); Path = (Join-Path $l "steamapps\common\$($v.installdir)"); Last = $lp; Store = 'Steam' }
+            }
+        }
+    }
+    foreach ($i in @(Get-ChildItem -Path (Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests') -Filter '*.item' -ErrorAction SilentlyContinue)) {
+        try { $j = [IO.File]::ReadAllText($i.FullName) | ConvertFrom-Json } catch { continue }
+        if (-not $j.InstallLocation -or -not $j.DisplayName) { continue }
+        @{ Name = [string]$j.DisplayName; GB = [math]::Round([double]$j.InstallSize / 1GB, 1); Drive = ([string]$j.InstallLocation).Substring(0, 2).ToUpper(); Path = [string]$j.InstallLocation; Last = ''; Store = 'Epic' }
+    }
+}
+function Get-ProcPath($Raw) { try { [string]$Raw.Proc.MainModule.FileName } catch { '' } }

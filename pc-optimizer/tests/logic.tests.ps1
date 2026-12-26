@@ -5,7 +5,7 @@ $script:Bad = 0; $script:TmpRoot = [IO.Path]::GetTempPath()
 function Check([string]$Name, [bool]$Ok) { if ($Ok) { "ok    $Name" } else { "FAIL  $Name"; $script:Bad++ } }
 function Reset {
     $global:State = [hashtable]::Synchronized(@{ Log = [Collections.ArrayList]::Synchronized((New-Object Collections.ArrayList)); Pace = 0; Demo = $null; Answer = '' })
-    foreach ($l in 'Windows', 'Core', 'Diagnose', 'Bios', 'Demo') { . (Join-Path $lib "$l.ps1") }
+    foreach ($l in 'Windows', 'Core', 'Diagnose', 'Events', 'Advisor', 'Bios', 'Demo') { . (Join-Path $lib "$l.ps1") }
     Remove-Item (Join-Path $script:DataDir '*') -Force -ErrorAction SilentlyContinue
 }
 function Snapshot {
@@ -80,6 +80,23 @@ Check 'Wi-Fi only' ((Found @{ Nics = @(@{ Name = 'w'; Wifi = $true; Mbps = 400 }
 $script:Cur = @{ Id = 'timers'; Title = 't' }; $script:RunId = 'r'; $tf = @(Get-Fixes | Where-Object { $_.Id -eq 'timers' })[0]; $before = Snapshot
 & $tf.Apply @{ BitLocker = $false }; $gone = @(Get-BcdTweaks).Count -eq 0; [void](Undo-Entries { $_.Fix -eq 'timers' })
 Check 'timer tweak removed, then undone' ($gone -and (Snapshot) -eq $before)
+
+$fx = With @{}; $r = Get-EventReport $fx; $c = @{}; foreach ($x in $r.Cards) { $c[$x.Title] = $x }
+$gt = 'Graphics card: NVIDIA GeForce RTX 4070'
+Check 'events: graphics records grouped and ranked first' ($r.Cards[0].Level -eq 'bad' -and $c[$gt].Count -eq 24 -and $c[$gt].Driver -match '2023-07-14')
+Check 'events: corrected errors name the device and its old driver' ($c['Intel(R) Ethernet Controller I225-V'].Driver -match '2021-08-02' -and $c['Intel(R) Ethernet Controller I225-V'].Level -ne 'bad')
+Check 'events: noise counted, unknown kept' ($r.Noise -eq 88 -and @($r.Unknown).Count -eq 1)
+function Means($P, $I, $D) { (Get-EventMeaning @{ Provider = $P; Id = $I; Detail = $D }).Part }
+Check 'events: blue screen codes' ((Means 'Microsoft-Windows-WER-SystemErrorReporting' 1001 '0x00000124') -eq 'Processor or motherboard' -and (Means 'Microsoft-Windows-WER-SystemErrorReporting' 1001 '0x0000001a') -eq 'Memory')
+Check 'events: reboot after a blue screen is not a second problem' ((Means 'Microsoft-Windows-Kernel-Power' 41 'bugcheck') -eq '')
+Check 'events: bad drive' ((Means 'disk' 7 'X') -eq 'Drive' -and (Means 'stornvme' 129 '') -eq 'Drive')
+$st = Get-StorageReport $fx; $gm = @{}; foreach ($x in $st.Games) { $gm[$x.Name] = $x.Action }
+Check 'games: placement advice' ($gm['Cyberpunk 2077'] -eq 'Move to an SSD' -and $gm['Red Dead Redemption 2'] -eq 'Could be uninstalled' -and $gm['Counter-Strike 2'] -eq 'Fine where it is' -and $gm['Terraria'] -eq 'Fine where it is')
+Check 'drive at 12% free is a warning' (@($st.Drives)[0].Level -eq 'warn')
+$pl = $null; for ($i = 0; $i -lt 200; $i++) { $pl = Add-PlaySample $pl 'G' @{ RamTotalGB = 32; RamFreeGB = 16; Gpu = 98; Cpu = 40; GpuTemp = 70 } 2 }
+Check 'upgrades: free first, then measured graphics limit' ((@(Get-Upgrades $fx $st $pl) | ForEach-Object { $_.Title }) -join '/' -match '^Turn on your memory.*Graphics card')
+Check 'upgrades: no guess before measuring' ((@(Get-Upgrades $fx $st $null) | ForEach-Object { $_.Cost }) -contains 'Find out first')
+Check 'background app advice' ((Get-AppInfo 'chrome') -match 'Browser' -and (Get-AppInfo 'MsMpEng') -match 'Leave it on' -and -not (Get-AppInfo 'whatever'))
 
 . (Join-Path $lib 'Windows.ps1')
 $ini = Join-Path $script:TmpRoot 'pco-test.ini'

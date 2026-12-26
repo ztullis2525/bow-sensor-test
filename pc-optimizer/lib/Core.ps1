@@ -226,6 +226,11 @@ function Read-Pc {
     Say 'Looking at the parts inside your PC, and at a month of crash and error records.'
     $f = Get-Facts
     $State.Specs = @(Get-Specs $f); Set-Checks $f; $State.Guide = Get-BiosGuide $f; $State.BitLocker = [bool]$f.BitLocker; $State.BitLockerKnown = [bool]$f.BitLockerKnown
+    $State.Links = @(Get-PartLinks $f)
+    $State.Step = 'Reading the event log'; Say 'Reading 30 days of the Windows event log and translating it.'
+    try { $State.Events = Get-EventReport $f; Say $State.Events.Headline } catch { Say "The event log could not be read: $($_.Exception.Message)" 'bad' }
+    $State.Step = 'Looking at your drives and games'; Say 'Checking your drives and where your games are.'
+    try { $State.Storage = Get-StorageReport $f; $State.Games = @(Get-RawGames); $State.Upgrades = @(Get-Upgrades $f $State.Storage $State.Play); $State.Facts = $f } catch { Say "Your drives could not be read: $($_.Exception.Message)" 'bad' }
     Say "Found: $($f.Cpu)$(if ($f.Dgpu) { ', ' + $f.Dgpu.Name }), $($f.RamGB) GB memory."
     $f
 }
@@ -275,7 +280,7 @@ function Invoke-TuneJob([string]$Mode) {
 # ---------- Live monitor ----------
 function Get-Rating($Value, $Warn, $Bad) { if ($Value -ge $Bad) { 'bad' } elseif ($Value -ge $Warn) { 'warn' } else { 'good' } }
 function Invoke-Monitor {
-    $last = @{}; $lastAt = $null; $names = @{}; $cores = [Environment]::ProcessorCount
+    $last = @{}; $lastAt = $null; $names = @{}; $paths = @{}; $cores = [Environment]::ProcessorCount
     while (-not $State.Quit) {
         try {
             $r = Get-MonitorRaw; $now = Get-Date
@@ -293,20 +298,30 @@ function Invoke-Monitor {
                 if (-not $names[$_.Key]) { $names[$_.Key] = [string](Get-AppTitle $raw[$_.Key]) }
                 $t = 'Light'; $lv = 'good'
                 if ($_.Cpu -ge 25) { $t = 'Working the processor hard'; $lv = 'warn' } elseif ($_.MB -ge 3000) { $t = 'Using a lot of memory'; $lv = 'warn' } elseif ($_.Cpu -ge 5 -or $_.MB -ge 1000) { $t = 'Moderate' }
-                @{ Name = $names[$_.Key]; Cpu = $_.Cpu; MB = $_.MB; Text = $t; Level = $lv }
+                @{ Name = $names[$_.Key]; Cpu = $_.Cpu; MB = $_.MB; Text = $t; Level = $lv; Info = (Get-AppInfo $_.Key) }
             })
+            $game = ''
+            foreach ($a in @($apps | Sort-Object MB -Descending | Select-Object -First 25)) {
+                if (-not $paths.ContainsKey($a.Key)) { $paths[$a.Key] = [string](Get-ProcPath $raw[$a.Key]) }
+                foreach ($gm in @($State.Games)) { if ($gm -and $paths[$a.Key] -and $paths[$a.Key].StartsWith("$($gm.Path)\", [StringComparison]::OrdinalIgnoreCase)) { $game = $gm.Name; break } }
+                if ($game) { break }
+            }
+            if ($game -and $lastAt) {
+                $State.Play = Add-PlaySample $State.Play $game $r ($now - $lastAt).TotalSeconds
+                if ($State.Facts -and $State.Storage) { $State.Upgrades = @(Get-Upgrades $State.Facts $State.Storage $State.Play) }
+            }
             $last = @{}; foreach ($n in $sum.Keys) { $last[$n] = $sum[$n].Ms }; $lastAt = $now
             $used = $r.RamTotalGB - $r.RamFreeGB; $rp = [math]::Round($used / $r.RamTotalGB * 100)
             $g = @(
                 @{ Name = 'Processor'; Value = "$($r.Cpu)%"; Pct = $r.Cpu; Level = (Get-Rating $r.Cpu 80 96) }
-                @{ Name = 'Memory'; Value = "$([math]::Round($used, 1)) of $([math]::Round($r.RamTotalGB)) GB"; Pct = $rp; Level = (Get-Rating $rp 80 92) }
+                @{ Name = 'Memory'; Value = "$([math]::Round($used, 1)) of $([math]::Round($r.RamTotalGB)) GB"; Pct = $rp; Level = (Get-Rating $rp 85 93); Note = (Get-MemoryText $rp) }
             )
             # A graphics card at 100% in a game is doing its job, so load alone is never a warning.
             if ($r.Gpu -ge 0) { $g += @{ Name = 'Graphics card'; Value = "$($r.Gpu)%"; Pct = $r.Gpu; Level = 'good' } }
             if ($r.GpuTemp -ge 0) { $g += @{ Name = 'Graphics temperature'; Value = "$($r.GpuTemp) C"; Pct = [math]::Min(100, $r.GpuTemp); Level = (Get-Rating $r.GpuTemp 83 90) } }
             $g += @{ Name = 'Drive activity'; Value = "$($r.Disk)%"; Pct = $r.Disk; Level = (Get-Rating $r.Disk 90 101) }
             $dp = [math]::Round(100 - $r.FreeGB / $r.SizeGB * 100)
-            $g += @{ Name = 'Storage'; Value = "$($r.FreeGB) GB free"; Pct = $dp; Level = (Get-Rating $dp 88 95) }
+            $g += @{ Name = 'Storage'; Value = "$($r.FreeGB) GB free"; Pct = $dp; Level = (Get-Rating $dp 85 90); Note = 'Aim to keep 15 to 20% free.' }
             $g += @{ Name = 'Internet use'; Value = "$($r.NetMbps) Mbps"; Pct = -1; Level = 'good' }
             $worst = @($g | Where-Object { $_.Level -ne 'good' } | ForEach-Object { $_.Name.ToLower() })
             $msg = 'Everything looks normal.'

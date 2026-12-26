@@ -84,3 +84,21 @@ function Get-RawDiag {
     @{ BlueScreens = 0; BlueCode = ''; PowerLoss = 1; Hardware = 0; GpuResets = 4; DiskErrors = 0; Throttled = 0; CrashApp = 'somegame.exe'; CrashCount = 6; Antivirus = @('Windows Defender'); MemoryIntegrity = $true
         Nics = @(@{ Name = 'Intel(R) Ethernet Controller I225-V'; Wifi = $false; Mbps = 100 }); Helpers = @('iCUE', 'RTSS'); PcieNow = 16; PcieMax = 16; UpDays = 12; Broken = @(Get-BrokenDevices); Obs = (Get-Obs) }
 }
+function Get-RawEvents {
+    $e = { param($p, $i, $d, $c, $days, $ago, $t) @{ Provider = $p; Id = $i; Detail = $d; Count = $c; Days = $days; Last = (Get-Date).AddDays(-$ago); Text = $t } }
+    & $e 'nvlddmkm' 153 '' 14 6 1 'Error occurred on GPU.'
+    & $e 'Display' 4101 '' 4 3 1 'Display driver nvlddmkm stopped responding and has successfully recovered.'
+    & $e 'Application Error' 1000 'somegame.exe|nvwgf2umx.dll' 6 4 1 'Faulting application name: somegame.exe'
+    & $e 'WHEA-Logger' 17 'Intel(R) Ethernet Controller I225-V' 210 20 0 'A corrected hardware error has occurred.'
+    & $e 'e2fexpress' 27 '' 31 11 0 'Network link is disconnected.'
+    & $e 'Microsoft-Windows-DistributedCOM' 10016 '' 88 30 0 'The application-specific permission settings do not grant Local Activation permission.'
+    & $e 'Microsoft-Windows-Kernel-Power' 41 '' 1 1 9 'The system has rebooted without cleanly shutting down first.'
+    & $e 'SomeVendorService' 77 '' 3 2 5 'The service reported a temporary problem.'
+}
+function Get-DriverDates { @{ Class = 'NET'; Name = 'Intel(R) Ethernet Controller I225-V'; Date = '2021-08-02' }; @{ Class = 'DISPLAY'; Name = 'NVIDIA GeForce RTX 4070'; Date = '2023-07-14' } }
+function Get-RawVolumes { @{ Letter = 'C:'; Kind = 'NVMe'; Disk = 'Samsung SSD 980 PRO 1TB'; SizeGB = 930; FreeGB = 112; System = $true }; @{ Letter = 'D:'; Kind = 'Hard drive'; Disk = 'ST2000DM008'; SizeGB = 1863; FreeGB = 1210; System = $false } }
+function Get-RawGames {
+    $g = { param($n, $s, $d, $ago) $l = ''; if ($ago -ge 0) { $l = (Get-Date).AddDays(-$ago).ToString('yyyy-MM-dd') }; @{ Name = $n; GB = $s; Drive = $d; Path = "$d\Games\$n"; Last = $l; Store = 'Steam' } }
+    & $g 'Ratchet & Clank: Rift Apart' 58.2 'D:' 4; & $g 'Red Dead Redemption 2' 119.4 'C:' 210; & $g 'Stardew Valley' 0.7 'C:' 2; & $g 'Counter-Strike 2' 38.5 'C:' 1; & $g 'Cyberpunk 2077' 84.1 'D:' 12; & $g 'Terraria' 0.6 'C:' 400
+}
+function Get-ProcPath($Raw) { if ($Raw.Name -eq 'cs2') { 'C:\Games\Counter-Strike 2\cs2.exe' } else { '' } }

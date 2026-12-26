@@ -9,7 +9,7 @@ function Get-Checks($F) {
     $ill = @($F.Disks | Where-Object { $_.Health -and $_.Health -notin 'Healthy', 'Unknown' })
     & $chk ($ill.Count -gt 0) 'Drive health' 'bad' "Your drive '$(($ill | ForEach-Object { $_.Name }) -join ', ')' may be failing" 'Copy your important files somewhere else today, then have the drive looked at.'
     & $chk ($d.DiskErrors -ge 3) 'Drive errors' 'bad' "Windows logged $($d.DiskErrors) drive errors this month" 'This can cause freezes. Back up your files, then check or replace the drive cable. If errors continue, the drive may be failing.'
-    & $chk ($F.SizeGB -and ($F.FreeGB / [math]::Max(1, $F.SizeGB)) -lt 0.12) 'Free space' 'warn' 'Your main drive is almost full' "Only $($F.FreeGB) GB is free. Windows slows down when it runs out of room. Uninstall games or apps you no longer use." 'ms-settings:storagesense'
+    & $chk ($F.SizeGB -and ($F.FreeGB / [math]::Max(1, $F.SizeGB)) -lt 0.10) 'Free space' 'warn' 'Your main drive is almost full' "Only $($F.FreeGB) GB is free. Windows slows down when it runs out of room. Uninstall games or apps you no longer use." 'ms-settings:storagesense'
     & $chk (@($F.Disks | Where-Object { $_.System -and $_.Type -eq 'HDD' }).Count -gt 0) 'Drive type' 'warn' 'Windows is on an old-style hard drive' 'Moving Windows to an SSD is the biggest speed-up this PC can get.'
 
     # Crashes
