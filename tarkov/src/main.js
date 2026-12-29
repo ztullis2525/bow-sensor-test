@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, safeStorage, shell, desktopCapturer, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, shell, desktopCapturer, screen, globalShortcut } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { loadGame, shape } = require('./data');
@@ -6,7 +6,8 @@ const { sellList } = require('./sell');
 const { buildKit } = require('./kit');
 const { rankMaps } = require('./maps');
 const { matchItem, matchTask } = require('./match');
-const { readShots } = require('./vision');
+const { spawn } = require('child_process');
+const { readShots, claudeStatus, findClaude } = require('./vision');
 const { createScan } = require('./scan');
 
 if (process.env.RAID_READY_DATA) app.setPath('userData', process.env.RAID_READY_DATA);
@@ -23,13 +24,6 @@ const saveState = () => {
   fs.writeFileSync(file('state.tmp'), JSON.stringify(state));
   fs.renameSync(file('state.tmp'), file('state.json'));
 };
-const publicState = () => ({ ...state, hasKey: fs.existsSync(file('key.bin')) });
-const getKey = () => {
-  if (!fs.existsSync(file('key.bin'))) throw new Error('Add your Claude API key in Settings first.');
-  try { return safeStorage.decryptString(fs.readFileSync(file('key.bin'))); }
-  catch { throw new Error('The saved API key could not be opened. Enter it again in Settings.'); }
-};
-
 // ---- Screenshots. The game saves these itself; the app only looks in the folder.
 const shotFolder = () => state.folder || path.join(app.getPath('documents'), 'Escape from Tarkov', 'Screenshots');
 function addImage(id, name, img) {
@@ -122,19 +116,22 @@ const api = {
       .sort((a, b) => (b.shortName.toLowerCase() === q) - (a.shortName.toLowerCase() === q) || a.name.length - b.name.length)
       .slice(0, 12).map((i) => ({ id: i.id, name: i.name, shortName: i.shortName, icon: i.icon }));
   },
-  getState: () => publicState(),
+  getState: () => state,
   setState(patch) {
     for (const k of Object.keys(DEFAULTS)) if (k in patch && k !== 'folder') state[k] = patch[k];
     if (patch.mode) { game = null; loadRun++; }
     else if (patch.traders && loaded) game = shape(loaded.raw, state.traders);
     saveState();
-    return publicState();
+    return state;
   },
-  setKey(key) {
-    if (!key) { fs.rmSync(file('key.bin'), { force: true }); return publicState(); }
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('This PC cannot store the key safely, so it was not saved.');
-    fs.writeFileSync(file('key.bin'), safeStorage.encryptString(key.trim()));
-    return publicState();
+  claudeStatus: () => claudeStatus(),
+  // Opens a window you can see, running Anthropic's own installer and sign-in.
+  setUpClaude() {
+    if (process.platform !== 'win32') throw new Error('This button only works on Windows.');
+    const install = findClaude() ? '' : 'irm https://claude.ai/install.ps1 | iex; ';
+    const script = `${install}$env:Path = "$env:USERPROFILE\\.local\\bin;$env:Path"; claude auth login; Write-Host "Done. You can close this window and go back to Raid Ready."`;
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    spawn('cmd.exe', ['/c', 'start', 'powershell.exe', '-NoExit', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { detached: true, stdio: 'ignore' }).unref();
   },
   shots: () => shotList(),
   startScan() { runScan(5000); },
@@ -143,6 +140,17 @@ const api = {
       filters: [{ name: 'Screenshots', extensions: ['png', 'jpg', 'jpeg'] }] });
     for (const f of r.filePaths) addImage(f, path.basename(f), nativeImage.createFromPath(f));
     return shotList();
+  },
+  dropShots(files) {
+    const ids = [];
+    for (const { name, data } of files) {
+      const img = nativeImage.createFromBuffer(Buffer.from(data));
+      if (img.isEmpty()) continue;
+      const id = `drop-${Date.now()}-${ids.length}`;
+      addImage(id, name, img); ids.push(id);
+    }
+    if (!ids.length) throw new Error('Those files are not PNG or JPG pictures.');
+    return ids;
   },
   pasteShot() {
     const img = clipboard.readImage();
@@ -159,7 +167,7 @@ const api = {
     need();
     const images = ids.filter((i) => shots.has(i)).map((i) => shots.get(i).image.toJPEG(88).toString('base64'));
     if (!images.length) throw new Error('Pick at least one screenshot.');
-    const got = await readShots(job, images, getKey());
+    const got = await readShots(job, images);
     const unknown = [];
     if (job === 'tasks') {
       const found = [];

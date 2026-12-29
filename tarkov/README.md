@@ -12,7 +12,7 @@ It never clicks or types in the game, or reads its memory. It looks at tarkov.de
 
 `npm install`, then `npm start`. `npm test` runs the tests. `npm run dist` builds `dist/RaidReady.exe`. The exe is not signed, so Windows warns the first time.
 
-Reading screenshots needs a Claude API key, entered in Settings and stored encrypted for your Windows account. Everything else works without one.
+Reading screenshots uses Claude Code on the same PC, signed in to your own Claude plan. Settings has a button that sets it up. Everything else works without it. This is for personal use: an app for other people would need API keys instead.
 
 ## Code
 

@@ -69,8 +69,8 @@ const drawShots = guard(async () => {
     const go = el('button', { disabled: !s.list.length, onclick: guard(() => read(box.dataset.job, [...box.querySelectorAll('.thumbs input:checked')].map((i) => i.value), go)) }, 'Read the ticked screenshots');
     box.replaceChildren(
       el('p', { class: 'dim' }, gear
-        ? 'Or use the game\'s own screenshot key. Those pictures show up here too.'
-        : 'Open your task list and press the game\'s screenshot key, or tick your tasks below.'),
+        ? 'Or drop screenshots anywhere in this window and they are read right away. Pictures from the game\'s own screenshot key show up here too.'
+        : 'Drop a screenshot of your task list here and it is read right away. You can also tick your tasks below.'),
       el('p', { class: 'warn', hidden: s.watching }, 'The game\'s screenshot folder was not found. Choose it in Settings, or add screenshots here.'),
       el('div', { class: 'thumbs' }, ...s.list.map((x) => el('label', { title: x.name },
         el('input', { type: 'checkbox', value: x.id, checked: !unticked.has(x.id), onchange() { this.checked ? unticked.delete(x.id) : unticked.add(x.id); } }),
@@ -189,7 +189,13 @@ function drawLevels() {
     return s;
   })())));
 }
-const drawKey = () => { $('#keyState').textContent = S.hasKey ? 'A key is saved.' : 'No key saved.'; $('#dropKey').hidden = !S.hasKey; };
+const drawClaude = guard(async () => {
+  $('#claudeState').textContent = 'Checking…';
+  const st = await app.claudeStatus();
+  $('#claudeState').textContent = { ready: 'Signed in and ready.', signedOut: 'Installed, but not signed in.', missing: 'Not set up on this PC yet.' }[st];
+  $('#setUp').hidden = st === 'ready';
+  $('#setUp').textContent = st === 'missing' ? 'Set up Claude' : 'Sign in';
+});
 
 document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => {
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
@@ -203,10 +209,24 @@ $('#addItem').oninput = findHits; $('#clearOwned').onclick = guard(() => setOwne
 $('#inRaid').onchange = drawKit;
 $('#budget').onchange = guard(async () => { await save({ budget: Math.max(0, +$('#budget').value || 0) }); await drawKit(); });
 $('#tq').oninput = drawTasks; $('#onlyMine').onchange = drawTasks;
-$('#saveKey').onclick = guard(async () => { if (!$('#key').value.trim()) return; S = await app.setKey($('#key').value); $('#key').value = ''; drawKey(); });
-$('#dropKey').onclick = guard(async () => { S = await app.setKey(''); drawKey(); });
+$('#checkClaude').onclick = drawClaude;
+$('#setUp').onclick = guard(async () => { await app.setUpClaude(); $('#claudeState').textContent = 'Follow the window that opened, then press Check again.'; });
 $('#pickFolder').onclick = guard(async () => { await app.pickFolder(); await drawShots(); });
 document.addEventListener('paste', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) paste(); });
+// Drop screenshots anywhere: the task screen reads tasks, every other screen reads gear.
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', guard(async (e) => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files].slice(0, 12);
+  if (!files.length) return;
+  if (reading) throw new Error('Still reading the last pictures. Try again in a moment.');
+  const job = $('#maps').hidden ? 'gear' : 'tasks';
+  const ids = await app.dropShots(await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() }))));
+  if (job === 'gear') $('[data-tab=kit]').click();
+  await drawShots();
+  const go = $(`.shots[data-job=${job}] .bar button`);
+  await read(job, ids, go);
+}));
 app.onScan(onScan);
 $('#startScan').onclick = guard(() => app.startScan());
 app.onShot(() => drawShots());
@@ -215,5 +235,5 @@ guard(async () => {
   S = await app.getState();
   $('#mode').replaceChildren(...Object.entries(MODE_NAMES).map(([v, n]) => el('option', { value: v, textContent: n })));
   $('#mode').value = S.mode; $('#faction').value = S.faction; $('#budget').value = S.budget; $('#onlyMine').checked = !!S.active.length;
-  drawKey(); await drawShots(); await drawKit(); await load();
+  drawClaude(); await drawShots(); await drawKit(); await load();
 })();

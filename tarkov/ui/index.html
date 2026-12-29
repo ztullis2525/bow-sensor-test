@@ -77,9 +77,9 @@
     <div id="levels" class="levels"></div>
     <h2>Your side</h2>
     <select id="faction" aria-label="Your side"><option value="">Show both</option><option>USEC</option><option>BEAR</option></select>
-    <h2>Claude API key</h2>
-    <p class="dim">Needed only to read screenshots. You pay Anthropic per screenshot. Get a key at <a href="https://platform.claude.com/" target="_blank">platform.claude.com</a>.</p>
-    <div class="bar"><input id="key" type="password" autocomplete="off" aria-label="Claude API key"><button id="saveKey">Save key</button><button id="dropKey" class="quiet">Remove key</button><span id="keyState" class="dim"></span></div>
+    <h2>Reading screenshots</h2>
+    <p class="dim">Uses Claude Code on this PC with your normal Claude plan. No API key. Each reading counts toward your plan's limits.</p>
+    <div class="bar"><button id="setUp" class="main" hidden></button><button id="checkClaude">Check again</button><span id="claudeState" role="status"></span></div>
     <h2>Screenshot folder</h2>
     <p id="folder" class="dim"></p>
     <button id="pickFolder">Choose folder</button>

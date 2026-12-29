@@ -115,3 +115,11 @@ test('a stash scan keeps one picture per scroll stop and ends when you stop', ()
   assert.ok(n > MAX_SHOTS);
   const black = createScan(0); black.add(new Array(50).fill(0), 1); assert.equal(black.allDark(), true);
 });
+
+test('reads the answer from Claude and reports failures', () => {
+  const { parseResult } = require('../src/vision');
+  const line = (o) => `{"type":"system"}\nnoise\n${JSON.stringify({ type: 'result', ...o })}\n`;
+  assert.deepEqual(parseResult(line({ is_error: false, structured_output: { tasks: ['A'] } })), { tasks: ['A'] });
+  assert.throws(() => parseResult(line({ is_error: true, result: 'Usage limit reached' })), /Usage limit reached/);
+  assert.throws(() => parseResult(''), /Try again/);
+});

@@ -32,6 +32,15 @@ jobs:
           }
           Get-ChildItem $env:RAID_READY_DATA
           throw 'The app did not load prices within 2 minutes'
+      - name: Install Claude the way the app does and check the app finds it
+        shell: pwsh
+        run: |
+          $check = "require('./src/vision').claudeStatus().then((s) => console.log('claude: ' + s))"
+          node -e $check
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"
+          $after = node -e $check
+          $after
+          if ($after -ne 'claude: signedOut') { throw 'Expected Claude to be installed and signed out' }
       - uses: actions/upload-artifact@v4
         with:
           name: RaidReady
