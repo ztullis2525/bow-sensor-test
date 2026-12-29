@@ -1,0 +1,40 @@
+name: Raid Ready for Windows
+on:
+  push:
+    branches: [claude/pensive-cerf-sl1o0j]
+    paths: ['tarkov/**', '.github/workflows/raid-ready.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tarkov
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --win --x64 --publish never
+      - name: Open the app and check that it loads prices
+        shell: pwsh
+        run: |
+          $env:RAID_READY_DATA = "$env:RUNNER_TEMP\raid-ready"
+          New-Item -ItemType Directory -Force $env:RAID_READY_DATA | Out-Null
+          Start-Process dist\RaidReady.exe
+          foreach ($i in 1..60) {
+            Start-Sleep 2
+            if (Test-Path "$env:RAID_READY_DATA\prices-pvp-season.json") { "Prices loaded after about $($i * 2) seconds"; exit 0 }
+          }
+          Get-ChildItem $env:RAID_READY_DATA
+          throw 'The app did not load prices within 2 minutes'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaidReady
+          path: tarkov/dist/RaidReady.exe
+          if-no-files-found: error
+          retention-days: 90
