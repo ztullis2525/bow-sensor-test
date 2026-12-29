@@ -34,4 +34,5 @@ details { background: var(--card); border: 1px solid var(--line); border-radius:
 details.first { border-color: var(--hot); } details ul { list-style: none; margin: 4px 0 10px; padding: 0; } #maps .bar { margin-top: 10px; } details h3 { font-size: 15px; margin: 12px 0 0; }
 .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; } .levels label { display: flex; justify-content: space-between; align-items: center; }
 .scan { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 16px; } .scan p { margin: 0 0 10px; }
+.gap { margin-top: 10px; } #space h3 { font-size: 16px; margin: 20px 0 2px; display: flex; justify-content: space-between; align-items: center; gap: 10px; } #space .list li button { flex: none; }
 #folder { overflow-wrap: anywhere; }

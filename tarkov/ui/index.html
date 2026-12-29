@@ -10,6 +10,7 @@
 <header>
   <nav>
     <button data-tab="sell" class="on">Sell prices</button>
+    <button data-tab="stash">My stash</button>
     <button data-tab="kit">Kit builder</button>
     <button data-tab="maps">Best map</button>
     <button data-tab="settings">Settings</button>
@@ -33,30 +34,33 @@
     <button id="more" hidden>Show more</button>
   </section>
 
-  <section id="kit" hidden>
+  <section id="stash" hidden>
     <div class="cols">
       <div>
         <h2>What you have</h2>
         <div class="scan">
-          <p><b>Scan your stash</b><br>In Tarkov, open your stash and press <b id="hotkey">Ctrl+F9</b>. After the beep, scroll down slowly. It stops by itself when you stop scrolling, then reads the pictures and builds your kit.</p>
+          <p><b>Scan your whole stash once</b><br>In Tarkov, open your stash and press <b id="hotkey">Ctrl+F9</b>. After the beep, scroll down slowly. It stops by itself when you stop scrolling. After that the app remembers your stash, so just keep it up to date here.</p>
           <div class="bar"><button id="startScan" class="main">Start in 5 seconds</button><span id="scanState" class="dim" role="status"></span></div>
         </div>
-        <div class="shots" data-job="gear"></div>
         <div class="add"><input id="addItem" type="search" placeholder="Add an item by name" aria-label="Add an item by name"><div id="hits"></div></div>
-        <ul id="owned" class="list"></ul>
-        <button id="clearOwned" class="quiet">Clear the list</button>
+        <div class="bar gap"><button id="undoOwned" hidden>Undo last change</button><button id="clearOwned" class="quiet">Clear the list</button></div>
+        <ul id="owned" class="list tall"></ul>
+        <h2>Add from pictures</h2>
+        <label><input type="checkbox" id="loot"> This is new loot: add it to what I have</label>
+        <div class="shots" data-job="gear"></div>
       </div>
-      <div>
-        <h2>Your best kit</h2>
-        <div class="bar">
-          <label><input type="checkbox" id="inRaid"> In raid: only use what I have</label>
-          <label>Spend up to <input id="budget" type="number" min="0" step="10000"> ₽</label>
-        </div>
-        <ul id="kitList" class="list"></ul>
-        <p id="missing" class="warn" hidden></p>
-        <div id="shop"></div>
-      </div>
+      <div><h2>Make space</h2><div id="space"></div></div>
     </div>
+  </section>
+
+  <section id="kit" hidden>
+    <h2>Your best kit</h2>
+    <div class="bar">
+      <label><input type="checkbox" id="inRaid"> In raid: only use what I have</label>
+      <label>Spend up to <input id="budget" type="number" min="0" step="10000"> ₽</label>
+      <button id="lostKit">I lost this kit</button>
+    </div>
+    <div class="cols"><div><ul id="kitList" class="list"></ul><p id="missing" class="warn" hidden></p></div><div id="shop"></div></div>
   </section>
 
   <section id="maps" hidden>

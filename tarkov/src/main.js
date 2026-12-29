@@ -5,6 +5,7 @@ const { loadGame, shape } = require('./data');
 const { sellList } = require('./sell');
 const { buildKit } = require('./kit');
 const { rankMaps } = require('./maps');
+const { makeSpace } = require('./space');
 const { matchItem, matchTask } = require('./match');
 const { spawn } = require('child_process');
 const { readShots, claudeStatus, findClaude } = require('./vision');
@@ -107,6 +108,11 @@ const api = {
   },
   sell: (o) => sellList(need().items, o),
   kit: (inRaid) => buildKit(need().items, state.owned, { traders: state.traders, budget: state.budget, inRaid }),
+  space() {
+    const { kit } = buildKit(need().items, state.owned, { inRaid: true });
+    return makeSpace({ items: game.items, owned: state.owned, tasks: myTasks(), active: state.active, done: state.done,
+      hideout: game.hideout, kit, season: state.mode === 'pvp-season' });
+  },
   tasks: () => myTasks().map((t) => ({ id: t.id, name: t.name, trader: t.trader })),
   maps: () => rankMaps(myTasks(), game.maps, state.active, state.done),
   findItems(q) {

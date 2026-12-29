@@ -5,7 +5,7 @@ const path = require('path');
 const HOST = 'https://json.tarkov.dev';
 const MODES = ['pvp-season', 'regular', 'pve'];
 const MAX_AGE = 60 * 60 * 1000;
-const VERSION = 1;
+const VERSION = 2;
 
 async function get(url) {
   const r = await fetch(url, { signal: AbortSignal.timeout(60000) });
@@ -15,7 +15,9 @@ async function get(url) {
 async function download(mode) {
   const parts = ['items', 'tasks', 'maps', 'traders'];
   const all = await Promise.all(parts.flatMap((p) => [get(`${HOST}/${mode}/${p}`), get(`${HOST}/${mode}/${p}_en`)]));
-  return Object.fromEntries(parts.map((p, i) => [p, { data: all[i * 2], text: all[i * 2 + 1] }]));
+  const raw = Object.fromEntries(parts.map((p, i) => [p, { data: all[i * 2], text: all[i * 2 + 1] }]));
+  raw.hideout = { data: await get(`${HOST}/${mode}/hideout`) };
+  return raw;
 }
 
 const KIND = {
@@ -24,6 +26,7 @@ const KIND = {
   ItemPropertiesHeadphone: 'headset', ItemPropertiesMedKit: 'medkit', ItemPropertiesPainkiller: 'painkiller',
   ItemPropertiesSurgicalKit: 'surgery', ItemPropertiesPreset: 'preset',
 };
+const MONEY = new Set(['5449016a4bdc2d6f028b456f', '5696686a4bdc2da3298b456a', '569668774bdc2da2298b4568']);
 // Flares and grenade launchers are not a main gun.
 const NOT_GUNS = /^Caliber(26x75|40x46|40mmRU|30x29|20x1mm|127x108)/;
 function kindOf(it) {
@@ -63,12 +66,15 @@ function shape(raw, levels = {}) {
 
   const items = src.map((it) => {
     const p = it.properties || {}, kind = kindOf(it), mine = presets.get(it.id) || [];
-    const std = mine.find((x) => x.properties.default)?.properties || {};
+    const whole = mine.find((x) => x.properties.default), std = whole?.properties || {};
     // Without its preset a gun is a bare receiver and a plate carrier has no plates, so only whole ones count.
     const partial = mine.length > 0 || (p.slots || []).some((s) => s.required);
     const out = {
       id: it.id, name: iText[it.name] || it.normalizedName, shortName: iText[it.shortName] || '', kind,
-      w: it.width, h: it.height, icon: it.iconLink, basePrice: it.basePrice || 0, sell: sellOf(it),
+      // A stash holds whole guns, so size and price come from the standard build, not the bare frame.
+      w: whole?.width || it.width, h: whole?.height || it.height, icon: it.iconLink, basePrice: it.basePrice || 0,
+      sell: whole?.sellToTrader?.length ? sellOf(whole) : sellOf(it), stack: it.stackMaxSize || 1,
+      container: it.types.includes('container'), food: it.types.includes('provisions'), key: it.types.includes('keys'), money: MONEY.has(it.id),
       buy: partial ? mine.flatMap(buyOf) : buyOf(it),
     };
     if (kind === 'weapon') Object.assign(out, {
@@ -103,6 +109,7 @@ function shape(raw, levels = {}) {
       return {
         id: o.id, type: o.type, text: qText[o.description] || o.type, optional: !!o.optional, count: o.count || 1,
         maps: [...new Set(where.map((m) => slug[m]).filter(Boolean))],
+        needs: ['giveItem', 'plantItem'].includes(o.type) ? o.items || [] : o.type === 'mark' ? [o.markerItem] : [],
         // When any of several items will do, one name is enough.
         bring: need?.length && nameOf.has(need[0]) ? [{ name: nameOf.get(need[0]) + (need.length > 1 ? ' (or similar)' : ''), count: o.count || 1 }] : [],
         keys: (o.requiredKeys || []).map((any) => any.map((k) => nameOf.get(k)).filter(Boolean).join(' or ')).filter(Boolean),
@@ -110,9 +117,14 @@ function shape(raw, levels = {}) {
     }),
   })).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
 
+  const hideout = {};
+  for (const st of Object.values(raw.hideout?.data || {})) for (const l of st.levels) for (const r of l.itemRequirements) {
+    if (!MONEY.has(r.item)) hideout[r.item] = (hideout[r.item] || 0) + r.count;
+  }
+
   const sellers = new Set(items.flatMap((i) => i.sell.map((s) => s.trader)));
   const shops = new Set(items.flatMap((i) => i.buy.map((b) => b.trader)));
-  return { items: items.filter((i) => i.kind !== 'preset'), tasks, maps,
+  return { items: items.filter((i) => i.kind !== 'preset'), tasks, maps, hideout,
     traders: Object.values(traders).filter((t) => sellers.has(t.name) || shops.has(t.name))
       .map((t) => ({ name: t.name, levels: t.rates.length, buys: sellers.has(t.name) })) };
 }

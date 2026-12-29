@@ -123,3 +123,17 @@ test('reads the answer from Claude and reports failures', () => {
   assert.throws(() => parseResult(line({ is_error: true, result: 'Usage limit reached' })), /Usage limit reached/);
   assert.throws(() => parseResult(''), /Try again/);
 });
+
+test('make space sells by trader, worst use of room first, and keeps what matters', () => {
+  const { makeSpace } = require('../src/space');
+  const s = (trader, rub) => ({ sell: [{ trader, rub }] });
+  const items = [item('junk', 'other', { ...s('Skier', 1000), w: 2, h: 2 }), item('gem', 'other', s('Skier', 9000)), item('case', 'other', { ...s('Ragman', 1e6), container: true }),
+    item('bolts', 'other', s('Mechanic', 50)), item('flash', 'other', s('Mechanic', 70)), item('rock', 'other'), item('cash', 'other', { money: true }), gun('ak', s('Mechanic', 9999)), item('good', 'ammo', { ...s('Mechanic', 5), stack: 60 })];
+  const task = (id, need) => ({ id, name: `T${id}`, objectives: [{ id: `o${id}`, count: 1, needs: [need] }] });
+  const r = makeSpace({ items, owned: [['junk', 1], ['gem', 1], ['case', 1], ['bolts', 5], ['flash', 3], ['rock', 1], ['cash', 5], ['ak', 2], ['good', 90]].map(([id, count]) => ({ id, count })),
+    tasks: [task('1', 'flash'), task('2', 'gem')], active: ['1'], hideout: { bolts: 2 }, kit: [{ slot: 'Weapon', id: 'ak', own: 1 }] });
+  assert.deepEqual(r.sell.map((x) => [x.trader, x.items.map((i) => [i.id, i.count])]), [['Mechanic', [['bolts', 3], ['flash', 2], ['ak', 1]]], ['Skier', [['junk', 1]]]]);
+  assert.deepEqual(r.keep.map((x) => [x.id, x.count]), [['case', 1], ['flash', 1], ['ak', 1], ['good', 90]]);
+  assert.deepEqual(r.maybe.map((x) => [x.id, x.count]), [['gem', 1], ['bolts', 2]]);
+  assert.deepEqual(r.nobody.map((x) => x.id), ['rock']);
+});

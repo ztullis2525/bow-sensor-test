@@ -29,12 +29,12 @@ const load = guard(async (force) => {
     $('#trader').value = info.traders.some((t) => t.buys && t.name === keep) ? keep : '';
     allTasks = await app.tasks();
     drawLevels(); drawTasks();
-    await Promise.all([drawSell(), drawKit(), drawMaps()]);
+    await Promise.all([drawSell(), drawKit(), drawMaps(), drawSpace()]);
   } catch (e) {
     info = null; allTasks = []; rows = [];
     $('#age').textContent = 'No prices loaded';
     $('#rows').replaceChildren(); $('#count').textContent = ''; $('#more').hidden = true;
-    drawTasks(); $('#ranked').replaceChildren(); $('#kitList').replaceChildren(); $('#shop').replaceChildren();
+    drawTasks(); $('#ranked').replaceChildren(); $('#kitList').replaceChildren(); $('#shop').replaceChildren(); $('#space').replaceChildren();
     throw e;
   } finally { $('#refresh').disabled = false; }
 });
@@ -82,7 +82,7 @@ const drawShots = guard(async () => {
 });
 const paste = guard(async () => { await app.pasteShot(); say(''); await drawShots(); });
 let reading = false;
-async function read(job, ids, go) {
+async function read(job, ids, go, whole = false) {
   if (reading) throw new Error('Still reading the last pictures. Try again in a moment.');
   reading = true;
   if (go) { go.disabled = true; go.textContent = 'Reading…'; }
@@ -92,14 +92,15 @@ async function read(job, ids, go) {
     ids.forEach((i) => unticked.add(i));
     let note = '';
     if (job === 'gear') {
-      const owned = new Map(S.owned.map((o) => [o.id, o]));
-      // A new reading replaces the old count, so reading twice never doubles your stuff.
-      for (const f of r.found) owned.set(f.id, f);
-      await save({ owned: [...owned.values()] });
-      note = `Found ${r.found.length} items. Check the list below.`;
-      await drawKit();
+      const loot = $('#loot').checked;
+      // A full scan is the whole stash. Single pictures update what they show, and loot is added on top.
+      const owned = new Map(whole && !loot ? [] : S.owned.map((o) => [o.id, o]));
+      for (const f of r.found) owned.set(f.id, loot && owned.has(f.id) ? { ...f, count: f.count + owned.get(f.id).count } : f);
+      if (r.found.length) await setOwned([...owned.values()]);
+      $('#loot').checked = false;
+      note = `Found ${r.found.length} items. Check the list.`;
     } else {
-      await save({ active: [...new Set([...S.active, ...r.found])] });
+      await save({ active: [...new Set([...S.active, ...r.found])] }); await drawSpace();
       note = `Found ${r.found.length} tasks.`; $('#onlyMine').checked = true;
       drawTasks(); await drawMaps();
     }
@@ -115,13 +116,44 @@ const onScan = guard(async (s) => {
   label.textContent = '';
   if (s.error) throw new Error(s.error);
   if (!s.ids.length) return;
-  $('[data-tab=kit]').click();
+  $('[data-tab=stash]').click();
   label.textContent = `Reading ${s.ids.length} picture${s.ids.length === 1 ? '' : 's'}…`;
-  try { await read('gear', s.ids); } finally { label.textContent = ''; }
+  try { await read('gear', s.ids, null, true); } finally { label.textContent = ''; }
 });
 
 // ---- Kit
-const setOwned = async (owned) => { await save({ owned }); await drawKit(); };
+let before = null;
+const setOwned = async (owned, undo = false) => {
+  before = undo ? null : S.owned;
+  await save({ owned });
+  $('#undoOwned').hidden = !before;
+  await Promise.all([drawKit(), drawSpace()]);
+};
+// Adds or takes away items, as when you buy, sell or lose them.
+const change = (list, sign) => {
+  const owned = new Map(S.owned.map((o) => [o.id, { ...o }]));
+  for (const { id, name, icon: pic, count } of list) {
+    const o = owned.get(id) || { id, name, icon: pic, count: 0, sure: true };
+    o.count += sign * count;
+    if (o.count > 0) owned.set(id, o); else owned.delete(id);
+  }
+  return setOwned([...owned.values()]);
+};
+const drawSpace = guard(async () => {
+  if (!info) return;
+  if (!S.owned.length) { $('#space').replaceChildren(el('p', { class: 'dim' }, 'Scan your stash or add items, and this shows what to sell and to who.')); return; }
+  const r = await app.space(), room = (n) => `${n} slot${n === 1 ? '' : 's'}`;
+  const line = (x, extra, button) => el('li', {}, icon(x.icon), el('span', { class: 'grow' }, `${x.count > 1 ? `${x.count} × ` : ''}${x.name}`, el('small', {}, extra)), button);
+  const sold = (x) => el('button', { onclick: guard(() => change([x], -1)) }, 'Sold');
+  $('#space').replaceChildren(
+    el('p', {}, r.slots ? `Sell all of this to free ${room(r.slots)} and make about ${rub(r.total)}. The biggest space wasters come first.` : 'Nothing here is safe to sell without a look. See below.'),
+    ...r.sell.flatMap((s) => [
+      el('h3', {}, el('span', {}, `${s.trader}: ${rub(s.total)}, ${room(s.slots)}`), el('button', { onclick: guard(() => change(s.items, -1)) }, 'Sold all')),
+      el('ul', { class: 'list' }, ...s.items.map((x) => line(x, `${rub(x.total)}, ${room(x.slots)}`, sold(x))))]),
+    ...(r.maybe.length ? [el('h3', {}, 'Your call'), el('ul', { class: 'list' }, ...r.maybe.map((x) => line(x, `${x.why}. ${x.trader ? `${x.trader} pays ${rub(x.total)}, ${room(x.slots)}` : 'No trader buys it'}`, sold(x))))] : []),
+    ...(r.nobody.length ? [el('h3', {}, 'No trader buys these'), el('ul', { class: 'list' }, ...r.nobody.map((x) => line(x, room(x.slots))))] : []),
+    ...(r.keep.length ? [el('h3', {}, 'Keep'), el('ul', { class: 'list' }, ...r.keep.map((x) => line(x, x.why)))] : []));
+});
 const drawKit = guard(async () => {
   $('#owned').replaceChildren(...S.owned.map((o) => el('li', {}, icon(o.icon),
     el('span', { class: 'grow' }, o.name, o.sure === false && el('small', { class: 'warn' }, 'Not sure about this one')),
@@ -134,12 +166,14 @@ const drawKit = guard(async () => {
   $('#kitList').replaceChildren(...k.kit.map((x) => el('li', {}, el('span', { class: 'slot' }, x.slot), icon(x.icon),
     el('span', { class: 'grow' }, x.count > 1 ? `${x.count} × ${x.name}` : x.name, x.note && el('small', {}, x.note)),
     x.need ? el('span', { class: 'buy' }, x.own ? `Buy ${x.need}` : 'Buy') : el('span', { class: 'dim' }, 'Have it'))));
+  $('#lostKit').hidden = !k.kit.some((x) => x.own);
+  $('#lostKit').onclick = guard(async () => { await change(k.kit.filter((x) => x.own).map((x) => ({ ...x, count: x.own })), -1); say('Took that kit out of your stash. Here is the next best one.'); });
   $('#missing').hidden = !k.missing.length;
   $('#missing').textContent = `Nothing found for: ${k.missing.join(', ')}.`;
   $('#shop').replaceChildren(...(k.shopping.length ? [el('h2', {}, `Shopping list, about ${rub(k.total)}`)] : []),
     ...k.shopping.flatMap((s) => [el('div', { class: 'shopT' }, el('span', {}, s.trader), el('span', {}, rub(s.total))),
-      el('ul', { class: 'list' }, ...s.items.map((b) => el('li', {}, el('input', { type: 'checkbox', ariaLabel: `Bought ${b.name}` }), icon(b.icon),
-        el('span', { class: 'grow' }, `${b.count} × ${b.name}`, el('small', {}, `Level ${b.level}${b.limit ? `, limit ${b.limit} per restock` : ''}`)), el('span', {}, rub(b.total)))))]));
+      el('ul', { class: 'list' }, ...s.items.map((b) => el('li', {}, icon(b.icon),
+        el('span', { class: 'grow' }, `${b.count} × ${b.name}`, el('small', {}, `Level ${b.level}${b.limit ? `, limit ${b.limit} per restock` : ''}`)), el('span', {}, rub(b.total)), el('button', { onclick: guard(() => change([b], 1)) }, 'Bought'))))]));
 });
 const findHits = guard(async () => {
   const q = $('#addItem').value, hits = q.length > 1 ? await app.findItems(q) : [];
@@ -157,7 +191,7 @@ function drawTasks() {
   $('#taskList').replaceChildren(...list.map((t) => {
     const on = S.active.includes(t.id);
     return el('li', {}, el('span', { class: 'grow' }, el('label', {},
-      el('input', { type: 'checkbox', checked: on, onchange: guard(async () => { await save({ active: on ? S.active.filter((i) => i !== t.id) : [...S.active, t.id] }); drawTasks(); await drawMaps(); }) }),
+      el('input', { type: 'checkbox', checked: on, onchange: guard(async () => { await save({ active: on ? S.active.filter((i) => i !== t.id) : [...S.active, t.id] }); drawTasks(); await Promise.all([drawMaps(), drawSpace()]); }) }),
       ` ${t.name}`), el('small', {}, t.trader)));
   }));
 }
@@ -184,7 +218,7 @@ const drawMaps = guard(async () => {
 // ---- Settings
 function drawLevels() {
   $('#levels').replaceChildren(...info.traders.map(({ name: t, levels }) => el('label', {}, t, (() => {
-    const s = el('select', { onchange: guard(async () => { await save({ traders: { ...S.traders, [t]: +s.value } }); await Promise.all([drawSell(), drawKit()]); }) },
+    const s = el('select', { onchange: guard(async () => { await save({ traders: { ...S.traders, [t]: +s.value } }); await Promise.all([drawSell(), drawKit(), drawSpace()]); }) },
       ...Array.from({ length: levels }, (_, i) => i + 1).map((n) => el('option', { value: n, textContent: `Level ${n}`, selected: (S.traders[t] || 1) === n })));
     return s;
   })())));
@@ -206,6 +240,7 @@ $('#refresh').onclick = () => load(true);
 $('#mode').onchange = guard(async () => { await save({ mode: $('#mode').value }); await load(); });
 $('#q').oninput = drawSell; $('#trader').onchange = drawSell; $('#sort').onchange = drawSell; $('#more').onclick = moreRows;
 $('#addItem').oninput = findHits; $('#clearOwned').onclick = guard(() => setOwned([]));
+$('#undoOwned').onclick = guard(() => setOwned(before, true));
 $('#inRaid').onchange = drawKit;
 $('#budget').onchange = guard(async () => { await save({ budget: Math.max(0, +$('#budget').value || 0) }); await drawKit(); });
 $('#tq').oninput = drawTasks; $('#onlyMine').onchange = drawTasks;
@@ -222,7 +257,7 @@ document.addEventListener('drop', guard(async (e) => {
   if (reading) throw new Error('Still reading the last pictures. Try again in a moment.');
   const job = $('#maps').hidden ? 'gear' : 'tasks';
   const ids = await app.dropShots(await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() }))));
-  if (job === 'gear') $('[data-tab=kit]').click();
+  if (job === 'gear') $('[data-tab=stash]').click();
   await drawShots();
   const go = $(`.shots[data-job=${job}] .bar button`);
   await read(job, ids, go);

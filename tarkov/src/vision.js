@@ -14,8 +14,9 @@ const JOBS = {
 List every item you can identify, worn, in containers and in the stash.
 - label: the short name exactly as printed on the item's cell. Empty if none is readable.
 - fullName: the item's full English name as the game writes it.
-- count: the stack number printed on the cell, or 1. Add up separate cells of the same item.
-- When screenshots overlap, count each item once.
+- Go cell by cell, left to right and top to bottom, with one entry per cell. An item covering several squares is one cell. Two cells of the same item are two entries.
+- count: the stack number printed on that one cell, or 1 if there is none.
+- When screenshots overlap, list a cell only the first time it appears.
 - Leave out anything you cannot identify. Do not guess at items you cannot see.`,
     schema: obj({ items: { type: 'array', items: obj({ label: { type: 'string' }, fullName: { type: 'string' },
       kind: { type: 'string', enum: KINDS }, count: { type: 'integer' } }) } }),

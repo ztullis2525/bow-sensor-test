@@ -3,7 +3,8 @@
 A Windows companion for Escape from Tarkov. Prices, items and tasks come from [tarkov.dev](https://tarkov.dev), including the season's own data. Not affiliated with Battlestate Games.
 
 - **Sell prices**: every item a trader will buy, dearest first, with the best trader and the price per slot.
-- **Kit builder**: reads screenshots of your stash, picks the best kit from what you own, and lists what to buy from which trader for the gaps.
+- **My stash**: scan once, then keep it current with Sold, Bought and Lost buttons. Lists what to sell to which trader to free up room, and what to keep for tasks, the hideout and your kit.
+- **Kit builder**: picks the best kit from what you own, and lists what to buy from which trader for the gaps.
 - **Best map**: reads your task list or lets you tick it, then ranks maps by how many tasks one raid can finish.
 
 It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9), pictures of your screen.
@@ -19,7 +20,7 @@ Reading screenshots uses Claude Code on the same PC, signed in to your own Claud
 | File | What it does |
 |---|---|
 | `src/data.js` | Downloads and saves tarkov.dev data, turns it into the app's shapes |
-| `src/sell.js`, `src/kit.js`, `src/maps.js` | The three screens' logic |
+| `src/sell.js`, `src/space.js`, `src/kit.js`, `src/maps.js` | The logic of each screen |
 | `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
 | `src/scan.js` | Picks which pictures to keep during a stash scan |
 | `src/main.js`, `src/preload.js`, `ui/` | The window |
