@@ -13,7 +13,7 @@ const { createScan } = require('./scan');
 
 if (process.env.RAID_READY_DATA) app.setPath('userData', process.env.RAID_READY_DATA);
 const file = (n) => path.join(app.getPath('userData'), n);
-const DEFAULTS = { mode: 'pvp-season', owned: [], active: [], done: [], traders: {}, budget: 300000, faction: '', folder: '' };
+const DEFAULTS = { mode: 'pvp-season', owned: [], active: [], finished: [], done: [], traders: {}, budget: 300000, faction: '', folder: '' };
 
 let win, game, loaded, loadRun = 0, state, watcher;
 const shots = new Map(); // id -> { name, image }
@@ -110,7 +110,7 @@ const api = {
   kit: (inRaid) => buildKit(need().items, state.owned, { traders: state.traders, budget: state.budget, inRaid }),
   space() {
     const { kit } = buildKit(need().items, state.owned, { inRaid: true });
-    return makeSpace({ items: game.items, owned: state.owned, tasks: myTasks(), active: state.active, done: state.done,
+    return makeSpace({ items: game.items, owned: state.owned, tasks: myTasks(), active: state.active, finished: state.finished, done: state.done,
       hideout: game.hideout, kit, season: state.mode === 'pvp-season' });
   },
   tasks: () => myTasks().map((t) => ({ id: t.id, name: t.name, trader: t.trader })),

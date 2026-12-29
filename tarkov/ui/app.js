@@ -92,13 +92,21 @@ async function read(job, ids, go, whole = false) {
     ids.forEach((i) => unticked.add(i));
     let note = '';
     if (job === 'gear') {
-      const loot = $('#loot').checked;
+      const loot = $('#loot').checked, had = S.owned;
       // A full scan is the whole stash. Single pictures update what they show, and loot is added on top.
       const owned = new Map(whole && !loot ? [] : S.owned.map((o) => [o.id, o]));
       for (const f of r.found) owned.set(f.id, loot && owned.has(f.id) ? { ...f, count: f.count + owned.get(f.id).count } : f);
       if (r.found.length) await setOwned([...owned.values()]);
       $('#loot').checked = false;
       note = `Found ${r.found.length} items. Check the list.`;
+      if (whole && !loot && had.length) {
+        const now = new Map(S.owned.map((o) => [o.id, o])), old = new Map(had.map((o) => [o.id, o.count]));
+        const added = [...now.values()].filter((o) => o.count > (old.get(o.id) || 0)).map((o) => `${o.count - (old.get(o.id) || 0)} × ${o.name}`);
+        const gone = had.filter((o) => !now.has(o.id)).map((o) => o.name);
+        const some = (l) => l.slice(0, 6).join(', ') + (l.length > 6 ? ` and ${l.length - 6} more` : '');
+        note += added.length ? ` New: ${some(added)}.` : ' Nothing new.';
+        if (gone.length) note += ` Gone: ${some(gone)}.`;
+      }
     } else {
       await save({ active: [...new Set([...S.active, ...r.found])] }); await drawSpace();
       note = `Found ${r.found.length} tasks.`; $('#onlyMine').checked = true;
@@ -141,18 +149,24 @@ const change = (list, sign) => {
 };
 const drawSpace = guard(async () => {
   if (!info) return;
-  if (!S.owned.length) { $('#space').replaceChildren(el('p', { class: 'dim' }, 'Scan your stash or add items, and this shows what to sell and to who.')); return; }
   const r = await app.space(), room = (n) => `${n} slot${n === 1 ? '' : 's'}`;
   const line = (x, extra, button) => el('li', {}, icon(x.icon), el('span', { class: 'grow' }, `${x.count > 1 ? `${x.count} × ` : ''}${x.name}`, el('small', {}, extra)), button);
   const sold = (x) => el('button', { onclick: guard(() => change([x], -1)) }, 'Sold');
-  $('#space').replaceChildren(
+  // Marking a later quest as done stops the app from holding items for it.
+  const already = (x) => el('button', { class: 'quiet', onclick: guard(async () => { await save({ finished: [...new Set([...S.finished, ...x.quests])] }); await drawSpace(); }) }, 'Quest already done');
+  const quests = S.active.length
+    ? r.quests.length ? [el('h3', {}, 'Items your quests need'), el('ul', { class: 'list' }, ...r.quests.map((x) => line({ ...x, count: 1 }, `${x.why}${x.found ? '. Must be found in raid' : ''}`,
+      el('span', { class: x.have >= x.need ? 'dim' : 'buy' }, x.have >= x.need ? 'Have enough' : `Have ${x.have} of ${x.need}`))))] : []
+    : [el('p', { class: 'warn' }, 'The app does not know your quests yet. Drop a screenshot of your task list on the Best map screen, so it never tells you to sell a quest item.')];
+  if (!S.owned.length) { $('#space').replaceChildren(el('p', { class: 'dim' }, 'Scan your stash or add items, and this shows what to sell and to who.'), ...quests); return; }
+  $('#space').replaceChildren(...quests,
     el('p', {}, r.slots ? `Sell all of this to free ${room(r.slots)} and make about ${rub(r.total)}. The biggest space wasters come first.` : 'Nothing here is safe to sell without a look. See below.'),
     ...r.sell.flatMap((s) => [
       el('h3', {}, el('span', {}, `${s.trader}: ${rub(s.total)}, ${room(s.slots)}`), el('button', { onclick: guard(() => change(s.items, -1)) }, 'Sold all')),
       el('ul', { class: 'list' }, ...s.items.map((x) => line(x, `${rub(x.total)}, ${room(x.slots)}`, sold(x))))]),
-    ...(r.maybe.length ? [el('h3', {}, 'Your call'), el('ul', { class: 'list' }, ...r.maybe.map((x) => line(x, `${x.why}. ${x.trader ? `${x.trader} pays ${rub(x.total)}, ${room(x.slots)}` : 'No trader buys it'}`, sold(x))))] : []),
+    ...(r.maybe.length ? [el('h3', {}, 'Your call'), el('ul', { class: 'list' }, ...r.maybe.map((x) => line(x, `${x.why}. ${x.trader ? `${x.trader} pays ${rub(x.total)}, ${room(x.slots)}` : 'No trader buys it'}`, el('span', { class: 'bar' }, x.quests && already(x), sold(x)))))] : []),
     ...(r.nobody.length ? [el('h3', {}, 'No trader buys these'), el('ul', { class: 'list' }, ...r.nobody.map((x) => line(x, room(x.slots))))] : []),
-    ...(r.keep.length ? [el('h3', {}, 'Keep'), el('ul', { class: 'list' }, ...r.keep.map((x) => line(x, x.why)))] : []));
+    ...(r.keep.length ? [el('h3', {}, 'Keep'), el('ul', { class: 'list' }, ...r.keep.map((x) => line(x, x.why, x.quests && already(x))))] : []));
 });
 const drawKit = guard(async () => {
   $('#owned').replaceChildren(...S.owned.map((o) => el('li', {}, icon(o.icon),
@@ -191,8 +205,9 @@ function drawTasks() {
   $('#taskList').replaceChildren(...list.map((t) => {
     const on = S.active.includes(t.id);
     return el('li', {}, el('span', { class: 'grow' }, el('label', {},
-      el('input', { type: 'checkbox', checked: on, onchange: guard(async () => { await save({ active: on ? S.active.filter((i) => i !== t.id) : [...S.active, t.id] }); drawTasks(); await Promise.all([drawMaps(), drawSpace()]); }) }),
-      ` ${t.name}`), el('small', {}, t.trader)));
+      el('input', { type: 'checkbox', checked: on, onchange: guard(async () => { await save({ active: on ? S.active.filter((i) => i !== t.id) : [...S.active, t.id], finished: S.finished.filter((i) => i !== t.id) }); drawTasks(); await Promise.all([drawMaps(), drawSpace()]); }) }),
+      ` ${t.name}`), el('small', {}, t.trader + (S.finished.includes(t.id) ? ', finished' : ''))),
+    on && el('button', { onclick: guard(async () => { await save({ active: S.active.filter((i) => i !== t.id), finished: [...new Set([...S.finished, t.id])] }); drawTasks(); await Promise.all([drawMaps(), drawSpace()]); }) }, 'Finished'));
   }));
 }
 const drawMaps = guard(async () => {

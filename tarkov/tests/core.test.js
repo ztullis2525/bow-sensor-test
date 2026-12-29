@@ -129,11 +129,22 @@ test('make space sells by trader, worst use of room first, and keeps what matter
   const s = (trader, rub) => ({ sell: [{ trader, rub }] });
   const items = [item('junk', 'other', { ...s('Skier', 1000), w: 2, h: 2 }), item('gem', 'other', s('Skier', 9000)), item('case', 'other', { ...s('Ragman', 1e6), container: true }),
     item('bolts', 'other', s('Mechanic', 50)), item('flash', 'other', s('Mechanic', 70)), item('rock', 'other'), item('cash', 'other', { money: true }), gun('ak', s('Mechanic', 9999)), item('good', 'ammo', { ...s('Mechanic', 5), stack: 60 })];
-  const task = (id, need) => ({ id, name: `T${id}`, objectives: [{ id: `o${id}`, count: 1, needs: [need] }] });
+  const task = (id, need, after = []) => ({ id, name: `T${id}`, after, objectives: [{ id: `o${id}`, count: 1, needs: [need] }] });
   const r = makeSpace({ items, owned: [['junk', 1], ['gem', 1], ['case', 1], ['bolts', 5], ['flash', 3], ['rock', 1], ['cash', 5], ['ak', 2], ['good', 90]].map(([id, count]) => ({ id, count })),
-    tasks: [task('1', 'flash'), task('2', 'gem')], active: ['1'], hideout: { bolts: 2 }, kit: [{ slot: 'Weapon', id: 'ak', own: 1 }] });
+    tasks: [task('1', 'flash'), task('2', 'gem', [{ id: '9', done: true }]), { ...task('9', 'none'), after: [{ id: '8', done: true }] }, task('8', 'none')], active: ['1'], hideout: { bolts: 2 }, kit: [{ slot: 'Weapon', id: 'ak', own: 1 }] });
   assert.deepEqual(r.sell.map((x) => [x.trader, x.items.map((i) => [i.id, i.count])]), [['Mechanic', [['bolts', 3], ['flash', 2], ['ak', 1]]], ['Skier', [['junk', 1]]]]);
   assert.deepEqual(r.keep.map((x) => [x.id, x.count]), [['case', 1], ['flash', 1], ['ak', 1], ['good', 90]]);
   assert.deepEqual(r.maybe.map((x) => [x.id, x.count]), [['gem', 1], ['bolts', 2]]);
   assert.deepEqual(r.nobody.map((x) => x.id), ['rock']);
+});
+
+test('quests you are past are ignored, and the next ones are held for', () => {
+  const { finishedTasks, questItems } = require('../src/quests');
+  const q = (id, after, need) => ({ id, name: id, after: after.map((x) => ({ id: x, done: true })), objectives: [{ id: `o${id}`, count: 2, needs: [need] }] });
+  const tasks = [q('a', [], 'ia'), q('b', ['a'], 'ib'), q('c', ['b'], 'ic'), q('d', ['c'], 'id'), q('e', ['d'], 'ie')];
+  assert.deepEqual([...finishedTasks(tasks, ['c'])].sort(), ['a', 'b']);
+  const g = questItems(tasks, ['c']);
+  assert.deepEqual([[...g.now.keys()], [...g.soon.keys()], [...g.later.keys()]], [['ic'], ['id'], ['ie']]);
+  assert.deepEqual([...questItems(tasks, [], ['c']).soon.keys()], ['id']);
+  assert.equal(questItems(tasks, ['c'], [], ['oc']).now.size, 0);
 });

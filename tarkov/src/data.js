@@ -103,12 +103,14 @@ function shape(raw, levels = {}) {
   const tasks = Object.values(raw.tasks.data.tasks).map((t) => ({
     id: t.id, name: qText[t.name] || t.normalizedName, trader: traders[t.trader]?.name || '',
     faction: /^(USEC|BEAR)$/.test(t.factionName) ? t.factionName : '',
+    after: (t.taskRequirements || []).map((r) => ({ id: r.task, done: r.status.every((s) => /^complete/.test(s)) })),
     objectives: t.objectives.map((o) => {
       const where = o.maps?.length ? o.maps : t.map ? [t.map] : [];
       const need = o.type === 'mark' ? [o.markerItem] : o.type === 'plantItem' ? o.items : o.type === 'useItem' ? o.useAny : [];
       return {
         id: o.id, type: o.type, text: qText[o.description] || o.type, optional: !!o.optional, count: o.count || 1,
         maps: [...new Set(where.map((m) => slug[m]).filter(Boolean))],
+        found: !!o.foundInRaid,
         needs: ['giveItem', 'plantItem'].includes(o.type) ? o.items || [] : o.type === 'mark' ? [o.markerItem] : [],
         // When any of several items will do, one name is enough.
         bring: need?.length && nameOf.has(need[0]) ? [{ name: nameOf.get(need[0]) + (need.length > 1 ? ' (or similar)' : ''), count: o.count || 1 }] : [],
