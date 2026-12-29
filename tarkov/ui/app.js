@@ -62,13 +62,14 @@ function moreRows() {
 // ---- Screenshots, shared by the kit and map screens
 const drawShots = guard(async () => {
   const s = await app.shots();
+  $('#hotkey').textContent = s.hotkey || 'the button below (Ctrl+F9 is used by another app)';
   $('#folder').textContent = s.watching ? `Watching ${s.folder}` : `Not found: ${s.folder}`;
   for (const box of document.querySelectorAll('.shots')) {
     const gear = box.dataset.job === 'gear';
-    const go = el('button', { class: 'main', disabled: !s.list.length, onclick: guard(() => read(box, go)) }, 'Read the ticked screenshots');
+    const go = el('button', { disabled: !s.list.length, onclick: guard(() => read(box.dataset.job, [...box.querySelectorAll('.thumbs input:checked')].map((i) => i.value), go)) }, 'Read the ticked screenshots');
     box.replaceChildren(
       el('p', { class: 'dim' }, gear
-        ? 'Open your stash and press the game\'s screenshot key. Scroll down and press it again for the rest. They show up here.'
+        ? 'Or use the game\'s own screenshot key. Those pictures show up here too.'
         : 'Open your task list and press the game\'s screenshot key, or tick your tasks below.'),
       el('p', { class: 'warn', hidden: s.watching }, 'The game\'s screenshot folder was not found. Choose it in Settings, or add screenshots here.'),
       el('div', { class: 'thumbs' }, ...s.list.map((x) => el('label', { title: x.name },
@@ -80,14 +81,17 @@ const drawShots = guard(async () => {
   }
 });
 const paste = guard(async () => { await app.pasteShot(); say(''); await drawShots(); });
-async function read(box, go) {
-  const ids = [...box.querySelectorAll('.thumbs input:checked')].map((i) => i.value);
-  go.disabled = true; go.textContent = 'Reading…'; say('');
+let reading = false;
+async function read(job, ids, go) {
+  if (reading) throw new Error('Still reading the last pictures. Try again in a moment.');
+  reading = true;
+  if (go) { go.disabled = true; go.textContent = 'Reading…'; }
+  say('');
   try {
-    const r = await app.readShots(box.dataset.job, ids);
+    const r = await app.readShots(job, ids);
     ids.forEach((i) => unticked.add(i));
     let note = '';
-    if (box.dataset.job === 'gear') {
+    if (job === 'gear') {
       const owned = new Map(S.owned.map((o) => [o.id, o]));
       // A new reading replaces the old count, so reading twice never doubles your stuff.
       for (const f of r.found) owned.set(f.id, f);
@@ -100,8 +104,21 @@ async function read(box, go) {
       drawTasks(); await drawMaps();
     }
     say(note + (r.unknown.length ? ` Could not place: ${r.unknown.join(', ')}.` : ''));
-  } finally { await drawShots(); }
+  } finally { reading = false; await drawShots(); }
 }
+const onScan = guard(async (s) => {
+  const label = $('#scanState');
+  $('#startScan').disabled = s.state !== 'done';
+  if (s.state === 'soon') label.textContent = `Switch to Tarkov now. Starting in ${s.seconds} seconds.`;
+  if (s.state === 'on') label.textContent = 'Taking pictures. Scroll slowly.';
+  if (s.state !== 'done') return;
+  label.textContent = '';
+  if (s.error) throw new Error(s.error);
+  if (!s.ids.length) return;
+  $('[data-tab=kit]').click();
+  label.textContent = `Reading ${s.ids.length} picture${s.ids.length === 1 ? '' : 's'}…`;
+  try { await read('gear', s.ids); } finally { label.textContent = ''; }
+});
 
 // ---- Kit
 const setOwned = async (owned) => { await save({ owned }); await drawKit(); };
@@ -190,6 +207,8 @@ $('#saveKey').onclick = guard(async () => { if (!$('#key').value.trim()) return;
 $('#dropKey').onclick = guard(async () => { S = await app.setKey(''); drawKey(); });
 $('#pickFolder').onclick = guard(async () => { await app.pickFolder(); await drawShots(); });
 document.addEventListener('paste', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) paste(); });
+app.onScan(onScan);
+$('#startScan').onclick = guard(() => app.startScan());
 app.onShot(() => drawShots());
 
 guard(async () => {

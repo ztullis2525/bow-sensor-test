@@ -6,7 +6,7 @@ A Windows companion for Escape from Tarkov. Prices, items and tasks come from [t
 - **Kit builder**: reads screenshots of your stash, picks the best kit from what you own, and lists what to buy from which trader for the gaps.
 - **Best map**: reads your task list or lets you tick it, then ranks maps by how many tasks one raid can finish.
 
-It never clicks, types or reads anything in the game. It looks at screenshot files the game saves, the ones you add, and tarkov.dev.
+It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9), pictures of your screen.
 
 ## Run it
 
@@ -21,6 +21,7 @@ Reading screenshots needs a Claude API key, entered in Settings and stored encry
 | `src/data.js` | Downloads and saves tarkov.dev data, turns it into the app's shapes |
 | `src/sell.js`, `src/kit.js`, `src/maps.js` | The three screens' logic |
 | `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
+| `src/scan.js` | Picks which pictures to keep during a stash scan |
 | `src/main.js`, `src/preload.js`, `ui/` | The window |
 
 Kit scores are a rule of thumb, set at the top of `src/kit.js`.

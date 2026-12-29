@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, nativeImage, safeStorage, shell, desktopCapturer, screen, globalShortcut } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { loadGame, shape } = require('./data');
@@ -7,6 +7,7 @@ const { buildKit } = require('./kit');
 const { rankMaps } = require('./maps');
 const { matchItem, matchTask } = require('./match');
 const { readShots } = require('./vision');
+const { createScan } = require('./scan');
 
 if (process.env.RAID_READY_DATA) app.setPath('userData', process.env.RAID_READY_DATA);
 const file = (n) => path.join(app.getPath('userData'), n);
@@ -55,9 +56,47 @@ function watchShots() {
   watcher.on('error', () => { watcher = null; });
 }
 const shotList = () => ({
-  folder: shotFolder(), watching: !!watcher,
+  hotkey: hotkeyOn ? HOTKEY : '', folder: shotFolder(), watching: !!watcher,
   list: [...shots].map(([id, s]) => ({ id, name: s.name, thumb: s.image.resize({ width: 320 }).toDataURL() })),
 });
+
+// ---- Stash scan. Takes pictures of the screen, as a recorder would, while you scroll. It sends nothing to the game.
+const HOTKEY = 'Ctrl+F9';
+let scan = null, hotkeyOn = false;
+const tell = (state, extra) => win?.webContents.send('scan', { state, ...extra });
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+function smallGrey(img) {
+  const px = img.resize({ width: 160, height: 90, quality: 'good' }).toBitmap(), grey = [];
+  for (let i = 0; i < px.length; i += 4) grey.push((px[i] + px[i + 1] + px[i + 2]) / 3);
+  return grey;
+}
+async function runScan(delay = 0) {
+  if (scan) { scan.stop = true; return; }
+  const me = scan = { stop: false }, ids = [];
+  let error = '';
+  try {
+    if (delay) { tell('soon', { seconds: delay / 1000 }); await wait(delay); }
+    // The screen with the mouse on it is the one with the game.
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const { width, height } = display.size, k = Math.min(display.scaleFactor, 2560 / width);
+    const thumbnailSize = { width: Math.round(width * k), height: Math.round(height * k) };
+    const logic = createScan(Date.now());
+    shell.beep(); tell('on');
+    while (!me.stop) {
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+      const img = (sources.find((s) => s.display_id === String(display.id)) || sources[0])?.thumbnail;
+      if (!img || img.isEmpty()) throw new Error('The screen could not be captured.');
+      const r = logic.add(smallGrey(img), Date.now());
+      if (r.keep) { const id = `scan-${Date.now()}`; addImage(id, `Scan ${ids.length + 1}`, img); ids.push(id); }
+      if (r.stop) break;
+      await wait(350);
+    }
+    if (logic.allDark()) { ids.forEach((i) => shots.delete(i)); throw new Error('The pictures came out black. Set Tarkov\'s screen mode to Borderless and try again.'); }
+  } catch (e) { error = e.message; }
+  scan = null;
+  shell.beep();
+  tell('done', { ids: error ? [] : ids, error });
+}
 
 const need = () => { if (!game) throw new Error('Game data has not loaded yet. Press Refresh prices.'); return game; };
 
@@ -98,6 +137,7 @@ const api = {
     return publicState();
   },
   shots: () => shotList(),
+  startScan() { runScan(5000); },
   async addShots() {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Screenshots', extensions: ['png', 'jpg', 'jpeg'] }] });
@@ -156,6 +196,8 @@ else {
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     win.loadFile(path.join(__dirname, '../ui/index.html'));
     watchShots();
+    hotkeyOn = globalShortcut.register(HOTKEY, () => runScan());
   });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => app.quit());
 }

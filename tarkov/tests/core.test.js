@@ -101,3 +101,17 @@ test('bare receivers are not offered, and trader level raises the price', () => 
   const g = shape(raw, { Prapor: 2 }).items.find((i) => i.id === 'g');
   assert.deepEqual(g.buy.map((b) => b.rub), [300]); assert.equal(g.sell[0].rub, 500);
 });
+
+test('a stash scan keeps one picture per scroll stop and ends when you stop', () => {
+  const { createScan, MAX_SHOTS } = require('../src/scan');
+  const view = (n) => Array.from({ length: 50 }, (_, i) => ((i * 37 + n * 53) % 200) + 20);
+  const s = createScan(0); let t = 0, kept = 0, stop = false;
+  const show = (n, times) => { for (let i = 0; i < times && !stop; i++) { const r = s.add(view(n), t += 400); kept += r.keep; stop = r.stop; } };
+  show(0, 3); show(1, 3); show(2, 3);
+  assert.equal(kept, 3); assert.equal(stop, false);
+  show(2, 30); assert.equal(kept, 3); assert.equal(stop, true); assert.equal(s.allDark(), false);
+  const fast = createScan(0); let n = 0, r;
+  do { r = fast.add(view(n), n * 400); n++; } while (!r.stop);
+  assert.ok(n > MAX_SHOTS);
+  const black = createScan(0); black.add(new Array(50).fill(0), 1); assert.equal(black.allDark(), true);
+});
