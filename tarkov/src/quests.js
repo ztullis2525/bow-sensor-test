@@ -10,14 +10,25 @@ function finishedTasks(tasks, active, marked = []) {
   return done;
 }
 
-function questItems(tasks, active, marked = [], doneSteps = []) {
-  const on = new Set(active), done = finishedTasks(tasks, active, marked), steps = new Set(doneSteps);
-  const groups = { now: new Map(), soon: new Map(), later: new Map() };
+const AHEAD = 2; // quests down a chain, and levels above yours
+
+function questItems(tasks, active, { finished = [], done: doneSteps = [], level = 0 } = {}) {
+  const byId = new Map(tasks.map((t) => [t.id, t])), on = new Set(active);
+  const done = finishedTasks(tasks, active, finished), steps = new Set(doneSteps);
+  // How many quests away one is, counting from what you are on or have finished.
+  const away = (id, depth = 0) => {
+    if (on.has(id) || done.has(id)) return 0;
+    const t = byId.get(id);
+    if (!t || !t.after.length || depth > AHEAD) return Infinity;
+    return 1 + Math.max(...t.after.map((r) => away(r.id, depth + 1)));
+  };
+  // Many quests list no quest before them, only the level they open at.
+  const opensSoon = (t) => level > 0 && !t.after.length && t.level >= level && t.level <= level + AHEAD;
+  const groups = { now: new Map(), soon: new Map() };
   for (const t of tasks) {
     if (done.has(t.id)) continue;
-    // Many quests list nothing before them. That says nothing about when they come, so they are not "next".
-    const next = t.after.length > 0 && t.after.every((r) => done.has(r.id) || on.has(r.id));
-    const group = groups[on.has(t.id) ? 'now' : next ? 'soon' : 'later'];
+    const group = on.has(t.id) ? groups.now : away(t.id) <= AHEAD || opensSoon(t) ? groups.soon : null;
+    if (!group) continue;
     for (const o of t.objectives) {
       // "Any medicine" style steps name dozens of items, so they are left out.
       if (o.optional || steps.has(o.id) || !o.needs.length || o.needs.length > 6) continue;

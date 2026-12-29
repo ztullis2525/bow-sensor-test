@@ -7,9 +7,9 @@ const SPARE = 3; // of each kind of med, grenade or food
 
 const slotsFor = (it, n) => Math.ceil(n / (it.stack || 1)) * Math.max(1, it.w * it.h);
 
-function makeSpace({ items, owned, tasks, active, finished = [], done = [], hideout = {}, kit = [], season = false }) {
+function makeSpace({ items, owned, tasks, active, finished = [], done = [], level = 0, hideout = {}, kit = [], season = false }) {
   const byId = new Map(items.map((i) => [i.id, i])), have = new Map(owned.map((o) => [o.id, o.count]));
-  const { now, soon, later } = questItems(tasks, active, finished, done);
+  const { now, soon } = questItems(tasks, active, { finished, done, level });
   const names = (n) => n.tasks.slice(0, 2).map((t) => t.name).join(' and ') + (n.tasks.length > 2 ? ` and ${n.tasks.length - 2} more` : '');
   const inKit = new Map();
   for (const k of kit) inKit.set(k.id, (inKit.get(k.id) || 0) + k.own);
@@ -32,7 +32,6 @@ function makeSpace({ items, owned, tasks, active, finished = [], done = [], hide
     if (season && it.food) hold(keep, SPARE, 'Short supply this season');
     if (season && it.kind === 'backpack' && it.capacity >= 30) hold(keep, 1, 'Big backpacks are in short supply');
     if (/repair kit/i.test(it.name)) hold(keep, left, 'For repairs');
-    if (later.has(it.id)) hold(maybe, later.get(it.id).count, `Another quest uses this: ${names(later.get(it.id))}`, later.get(it.id).tasks.map((t) => t.id));
     if (hideout[it.id]) hold(maybe, hideout[it.id], 'The hideout uses this');
     if (it.key) hold(maybe, left, 'Key: check what it opens first');
     if (!left) continue;

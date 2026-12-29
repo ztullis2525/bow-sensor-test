@@ -132,9 +132,9 @@ test('make space sells by trader, worst use of room first, and keeps what matter
   const task = (id, need, after = []) => ({ id, name: `T${id}`, after, objectives: [{ id: `o${id}`, count: 1, needs: [need] }] });
   const r = makeSpace({ items, owned: [['junk', 1], ['gem', 1], ['case', 1], ['bolts', 5], ['flash', 3], ['rock', 1], ['cash', 5], ['ak', 2], ['good', 90]].map(([id, count]) => ({ id, count })),
     tasks: [task('1', 'flash'), task('2', 'gem', [{ id: '9', done: true }]), { ...task('9', 'none'), after: [{ id: '8', done: true }] }, task('8', 'none')], active: ['1'], hideout: { bolts: 2 }, kit: [{ slot: 'Weapon', id: 'ak', own: 1 }] });
-  assert.deepEqual(r.sell.map((x) => [x.trader, x.items.map((i) => [i.id, i.count])]), [['Mechanic', [['bolts', 3], ['flash', 2], ['ak', 1]]], ['Skier', [['junk', 1]]]]);
+  assert.deepEqual(r.sell.map((x) => [x.trader, x.items.map((i) => [i.id, i.count])]), [['Mechanic', [['bolts', 3], ['flash', 2], ['ak', 1]]], ['Skier', [['junk', 1], ['gem', 1]]]]);
   assert.deepEqual(r.keep.map((x) => [x.id, x.count]), [['case', 1], ['flash', 1], ['ak', 1], ['good', 90]]);
-  assert.deepEqual(r.maybe.map((x) => [x.id, x.count]), [['gem', 1], ['bolts', 2]]);
+  assert.deepEqual(r.maybe.map((x) => [x.id, x.count]), [['bolts', 2]]);
   assert.deepEqual(r.nobody.map((x) => x.id), ['rock']);
 });
 
@@ -143,8 +143,11 @@ test('quests you are past are ignored, and the next ones are held for', () => {
   const q = (id, after, need) => ({ id, name: id, after: after.map((x) => ({ id: x, done: true })), objectives: [{ id: `o${id}`, count: 2, needs: [need] }] });
   const tasks = [q('a', [], 'ia'), q('b', ['a'], 'ib'), q('c', ['b'], 'ic'), q('d', ['c'], 'id'), q('e', ['d'], 'ie')];
   assert.deepEqual([...finishedTasks(tasks, ['c'])].sort(), ['a', 'b']);
-  const g = questItems(tasks, ['c']);
-  assert.deepEqual([[...g.now.keys()], [...g.soon.keys()], [...g.later.keys()]], [['ic'], ['id'], ['ie']]);
-  assert.deepEqual([...questItems(tasks, [], ['c']).soon.keys()], ['id']);
-  assert.equal(questItems(tasks, ['c'], [], ['oc']).now.size, 0);
+  const keys = (g) => [[...g.now.keys()], [...g.soon.keys()]];
+  assert.deepEqual(keys(questItems(tasks, ['b'])), [['ib'], ['ic', 'id']]); // two ahead, not three
+  assert.deepEqual(keys(questItems(tasks, [], { finished: ['c'] })), [[], ['id', 'ie']]);
+  assert.equal(questItems(tasks, ['c'], { done: ['oc'] }).now.size, 0);
+  const byLevel = [5, 9, 11, 12].map((level) => ({ ...q(`q${level}`, [], `i${level}`), level }));
+  assert.deepEqual(keys(questItems(byLevel, [], { level: 9 })), [[], ['i9', 'i11']]);
+  assert.deepEqual(keys(questItems(byLevel, [])), [[], []]);
 });

@@ -103,6 +103,7 @@ function shape(raw, levels = {}) {
   const tasks = Object.values(raw.tasks.data.tasks).map((t) => ({
     id: t.id, name: qText[t.name] || t.normalizedName, trader: traders[t.trader]?.name || '',
     faction: /^(USEC|BEAR)$/.test(t.factionName) ? t.factionName : '',
+    level: t.minPlayerLevel || 1,
     after: (t.taskRequirements || []).map((r) => ({ id: r.task, done: r.status.every((s) => /^complete/.test(s)) })),
     objectives: t.objectives.map((o) => {
       const where = o.maps?.length ? o.maps : t.map ? [t.map] : [];
