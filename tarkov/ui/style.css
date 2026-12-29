@@ -15,7 +15,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 50px; }
 h2 { font-size: 19px; margin: 0 0 10px; } #settings h2:not(:first-child) { margin-top: 30px; }
 .dim, #age { color: var(--dim); } .warn { color: var(--warn); } a { color: var(--hot); }
 #msg { margin: 0; padding: 9px 20px; background: #3b2a20; }
-input[type=search] { width: 260px; } #budget, #level { width: 120px; }
+input[type=search] { width: 260px; } #budget { width: 120px; }
 table { width: 100%; border-collapse: collapse; margin: 12px 0; }
 th { text-align: left; color: var(--dim); font-weight: 500; } th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } td.price { color: var(--hot); font-weight: 600; }

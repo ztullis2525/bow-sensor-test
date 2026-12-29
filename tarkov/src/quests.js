@@ -10,24 +10,31 @@ function finishedTasks(tasks, active, marked = []) {
   return done;
 }
 
-const AHEAD = 2; // quests down a chain, and levels above yours
+const AHEAD = 2; // how many quests down the line to hold items for
 
-function questItems(tasks, active, { finished = [], done: doneSteps = [], level = 0 } = {}) {
+function questItems(tasks, active, { finished = [], done: doneSteps = [], traders = {} } = {}) {
   const byId = new Map(tasks.map((t) => [t.id, t])), on = new Set(active);
   const done = finishedTasks(tasks, active, finished), steps = new Set(doneSteps);
+  const mine = (t) => traders[t.trader] || 1;
+  const tier = (t) => `${t.trader} ${t.traderLevel}`;
+  const progress = new Map();
+  for (const t of tasks) if (t.traderLevel && (on.has(t.id) || done.has(t.id))) progress.set(tier(t), (progress.get(tier(t)) || 0) + 1);
+
   // How many quests away one is, counting from what you are on or have finished.
   const away = (id, depth = 0) => {
     if (on.has(id) || done.has(id)) return 0;
     const t = byId.get(id);
-    if (!t || !t.after.length || depth > AHEAD) return Infinity;
-    return 1 + Math.max(...t.after.map((r) => away(r.id, depth + 1)));
+    if (!t || depth > AHEAD || t.traderLevel > mine(t)) return Infinity;
+    if (t.after.length) return 1 + Math.max(0, (t.any ? Math.min : Math.max)(...t.after.map((r) => away(r.id, depth + 1))));
+    // No quest before it: it opens at a trader level, after so many of that level's quests.
+    // Ones from levels you have passed are on your list already, or done.
+    if (!t.traderLevel || t.traderLevel < mine(t)) return Infinity;
+    return Math.max(1, t.traderQuests - (progress.get(tier(t)) || 0));
   };
-  // Many quests list no quest before them, only the level they open at.
-  const opensSoon = (t) => level > 0 && !t.after.length && t.level >= level && t.level <= level + AHEAD;
   const groups = { now: new Map(), soon: new Map() };
   for (const t of tasks) {
     if (done.has(t.id)) continue;
-    const group = on.has(t.id) ? groups.now : away(t.id) <= AHEAD || opensSoon(t) ? groups.soon : null;
+    const group = on.has(t.id) ? groups.now : away(t.id) <= AHEAD ? groups.soon : null;
     if (!group) continue;
     for (const o of t.objectives) {
       // "Any medicine" style steps name dozens of items, so they are left out.

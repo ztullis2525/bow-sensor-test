@@ -22,6 +22,7 @@ Reading screenshots uses Claude Code on the same PC, signed in to your own Claud
 | `src/data.js` | Downloads and saves tarkov.dev data, turns it into the app's shapes |
 | `src/sell.js`, `src/space.js`, `src/kit.js`, `src/maps.js` | The logic of each screen |
 | `src/quests.js` | Which quests are done, on and next, and the items they need |
+| `src/quest-order.json` | What each quest needs first. Made by `npm run quests` from the [Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com) (CC BY-SA); run it after a big patch |
 | `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
 | `src/scan.js` | Picks which pictures to keep during a stash scan |
 | `src/main.js`, `src/preload.js`, `ui/` | The window |

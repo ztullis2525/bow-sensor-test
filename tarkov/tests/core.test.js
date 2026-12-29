@@ -147,7 +147,13 @@ test('quests you are past are ignored, and the next ones are held for', () => {
   assert.deepEqual(keys(questItems(tasks, ['b'])), [['ib'], ['ic', 'id']]); // two ahead, not three
   assert.deepEqual(keys(questItems(tasks, [], { finished: ['c'] })), [[], ['id', 'ie']]);
   assert.equal(questItems(tasks, ['c'], { done: ['oc'] }).now.size, 0);
-  const byLevel = [5, 9, 11, 12].map((level) => ({ ...q(`q${level}`, [], `i${level}`), level }));
-  assert.deepEqual(keys(questItems(byLevel, [], { level: 9 })), [[], ['i9', 'i11']]);
-  assert.deepEqual(keys(questItems(byLevel, [])), [[], []]);
+  // Quests with no quest before them open at a trader level, after some of that level's quests.
+  const gated = [[1, 0], [2, 0], [2, 2], [2, 5], [3, 0]].map(([traderLevel, traderQuests]) => {
+    const n = `${traderLevel}-${traderQuests}`; return { ...q(n, [], n), trader: 'P', traderLevel, traderQuests };
+  });
+  assert.deepEqual(keys(questItems(gated, [], { traders: { P: 2 } })), [[], ['2-0', '2-2']]);
+  assert.deepEqual(keys(questItems(gated, ['2-0'], { finished: ['2-2'], traders: { P: 2 } })), [['2-0'], []]);
+  // Either of two quests opens it.
+  const either = [q('x', [], 'ix'), q('y', [], 'iy'), { ...q('z', ['x', 'y'], 'iz'), any: true }];
+  assert.deepEqual(keys(questItems(either, ['x'])), [['ix'], ['iz']]);
 });

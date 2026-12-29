@@ -2,6 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const ORDER = require('./quest-order.json');
+
 const HOST = 'https://json.tarkov.dev';
 const MODES = ['pvp-season', 'regular', 'pve'];
 const MAX_AGE = 60 * 60 * 1000;
@@ -36,6 +38,15 @@ function kindOf(it) {
   if (t === 'ItemPropertiesGrenade') return p.fragments > 0 ? 'grenade' : 'other';
   if (t === 'ItemPropertiesMedicalItem') return p.cures?.includes('HeavyBleeding') ? 'bleed' : 'other';
   return KIND[t] || 'other';
+}
+
+// What a quest needs first. tarkov.dev leaves this out for most quests, so the wiki's order fills it in.
+function before(t) {
+  const w = ORDER[t.id] || {};
+  const known = (t.taskRequirements || []).map((r) => ({ id: r.task, done: r.status.every((s) => /^complete/.test(s)) }));
+  const level = (t.traderRequirements || []).find((r) => r.requirementType === 'level' && r.trader === t.trader)?.value;
+  return { after: known.length ? known : (w.after || []).map((id) => ({ id, done: !w.any && !w.accept })), any: !!w.any,
+    traderLevel: w.ll || level || 0, traderQuests: w.n || 0 };
 }
 
 function shape(raw, levels = {}) {
@@ -103,8 +114,7 @@ function shape(raw, levels = {}) {
   const tasks = Object.values(raw.tasks.data.tasks).map((t) => ({
     id: t.id, name: qText[t.name] || t.normalizedName, trader: traders[t.trader]?.name || '',
     faction: /^(USEC|BEAR)$/.test(t.factionName) ? t.factionName : '',
-    level: t.minPlayerLevel || 1,
-    after: (t.taskRequirements || []).map((r) => ({ id: r.task, done: r.status.every((s) => /^complete/.test(s)) })),
+    ...before(t),
     objectives: t.objectives.map((o) => {
       const where = o.maps?.length ? o.maps : t.map ? [t.map] : [];
       const need = o.type === 'mark' ? [o.markerItem] : o.type === 'plantItem' ? o.items : o.type === 'useItem' ? o.useAny : [];

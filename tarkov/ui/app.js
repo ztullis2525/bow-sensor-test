@@ -250,7 +250,6 @@ document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => {
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
   document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== b.dataset.tab; });
 }; });
-$('#level').onchange = guard(async () => { await save({ level: Math.max(0, Math.floor(+$('#level').value) || 0) }); await drawSpace(); });
 $('#faction').onchange = guard(async () => { await save({ faction: $('#faction').value }); if (!info) return; allTasks = await app.tasks(); drawTasks(); await drawMaps(); });
 $('#refresh').onclick = () => load(true);
 $('#mode').onchange = guard(async () => { await save({ mode: $('#mode').value }); await load(); });
@@ -285,6 +284,6 @@ app.onShot(() => drawShots());
 guard(async () => {
   S = await app.getState();
   $('#mode').replaceChildren(...Object.entries(MODE_NAMES).map(([v, n]) => el('option', { value: v, textContent: n })));
-  $('#mode').value = S.mode; $('#faction').value = S.faction; $('#level').value = S.level || ''; $('#budget').value = S.budget; $('#onlyMine').checked = !!S.active.length;
+  $('#mode').value = S.mode; $('#faction').value = S.faction; $('#budget').value = S.budget; $('#onlyMine').checked = !!S.active.length;
   drawClaude(); await drawShots(); await drawKit(); await load();
 })();
