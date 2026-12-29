@@ -1,0 +1,38 @@
+{
+  "name": "raid-ready",
+  "productName": "Raid Ready",
+  "version": "1.0.0",
+  "description": "Companion for Escape from Tarkov: trader prices, kit builder, map picker",
+  "author": "Raid Ready",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "local.raidready",
+    "files": [
+      "src/**",
+      "ui/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "RaidReady.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}

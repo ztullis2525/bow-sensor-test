@@ -1,0 +1,138 @@
+// Loads season, PvP or PvE data from tarkov.dev and turns it into the shapes the app uses.
+const fs = require('fs');
+const path = require('path');
+
+const HOST = 'https://json.tarkov.dev';
+const MODES = ['pvp-season', 'regular', 'pve'];
+const MAX_AGE = 60 * 60 * 1000;
+const VERSION = 1;
+
+async function get(url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`tarkov.dev answered ${r.status}`);
+  return (await r.json()).data;
+}
+async function download(mode) {
+  const parts = ['items', 'tasks', 'maps', 'traders'];
+  const all = await Promise.all(parts.flatMap((p) => [get(`${HOST}/${mode}/${p}`), get(`${HOST}/${mode}/${p}_en`)]));
+  return Object.fromEntries(parts.map((p, i) => [p, { data: all[i * 2], text: all[i * 2 + 1] }]));
+}
+
+const KIND = {
+  ItemPropertiesWeapon: 'weapon', ItemPropertiesAmmo: 'ammo', ItemPropertiesMagazine: 'magazine',
+  ItemPropertiesArmor: 'armor', ItemPropertiesChestRig: 'rig', ItemPropertiesBackpack: 'backpack',
+  ItemPropertiesHeadphone: 'headset', ItemPropertiesMedKit: 'medkit', ItemPropertiesPainkiller: 'painkiller',
+  ItemPropertiesSurgicalKit: 'surgery', ItemPropertiesPreset: 'preset',
+};
+// Flares and grenade launchers are not a main gun.
+const NOT_GUNS = /^Caliber(26x75|40x46|40mmRU|30x29|20x1mm|127x108)/;
+function kindOf(it) {
+  const p = it.properties || {}, t = p.propertiesType;
+  if (t === 'ItemPropertiesWeapon') return p.allowedAmmo?.length && !NOT_GUNS.test(p.caliber || '') ? 'weapon' : 'other';
+  if (t === 'ItemPropertiesHelmet') return it.types.includes('helmet') && p.class > 0 ? 'helmet' : 'other';
+  if (t === 'ItemPropertiesGrenade') return p.fragments > 0 ? 'grenade' : 'other';
+  if (t === 'ItemPropertiesMedicalItem') return p.cures?.includes('HeavyBleeding') ? 'bleed' : 'other';
+  return KIND[t] || 'other';
+}
+
+function shape(raw, levels = {}) {
+  const { data: I, text: iText } = raw.items;
+  const tText = raw.traders.text;
+  const traders = {};
+  for (const t of Object.values(raw.traders.data)) {
+    traders[t.id] = { name: tText[t.name] || t.normalizedName, rates: t.levels.map((l) => l.payRate) };
+  }
+  const src = Object.values(I.items);
+
+  // Trader prices are given for level 1; a higher level pays more.
+  const sellOf = (it) => (it.sellToTrader || []).filter((s) => traders[s.trader] && s.priceRUB > 1).map((s) => {
+    const { name, rates } = traders[s.trader];
+    const lvl = Math.min(levels[name] || 1, rates.length);
+    const up = rates[0] ? rates[lvl - 1] / rates[0] : 1;
+    return { trader: name, rub: Math.floor(s.priceRUB * up), price: Math.floor(s.price * up), currency: s.currency };
+  });
+  const buyOf = (it) => (it.buyFromTrader || []).filter((b) => traders[b.trader]).map((b) => ({
+    trader: traders[b.trader].name, level: b.minTraderLevel || 1, rub: b.priceRUB, limit: b.buyLimit || 0, task: b.taskUnlock || null,
+  }));
+
+  const presets = new Map();
+  for (const p of src) {
+    const base = p.properties?.propertiesType === 'ItemPropertiesPreset' && p.properties.baseItem;
+    if (base) { if (!presets.has(base)) presets.set(base, []); presets.get(base).push(p); }
+  }
+
+  const items = src.map((it) => {
+    const p = it.properties || {}, kind = kindOf(it), mine = presets.get(it.id) || [];
+    const std = mine.find((x) => x.properties.default)?.properties || {};
+    // Without its preset a gun is a bare receiver and a plate carrier has no plates, so only whole ones count.
+    const partial = mine.length > 0 || (p.slots || []).some((s) => s.required);
+    const out = {
+      id: it.id, name: iText[it.name] || it.normalizedName, shortName: iText[it.shortName] || '', kind,
+      w: it.width, h: it.height, icon: it.iconLink, basePrice: it.basePrice || 0, sell: sellOf(it),
+      buy: partial ? mine.flatMap(buyOf) : buyOf(it),
+    };
+    if (kind === 'weapon') Object.assign(out, {
+      ammo: p.allowedAmmo, ergo: std.ergonomics ?? p.ergonomics, recoil: std.recoilVertical ?? p.recoilVertical,
+      auto: !!p.fireModes?.some((m) => m === 'fullauto'), rpm: p.fireRate || 0,
+      mags: (p.slots || []).find((s) => s.nameId === 'mod_magazine')?.filters?.allowedItems || [],
+    });
+    else if (kind === 'ammo') Object.assign(out, { pen: p.penetrationPower, damage: p.damage, velocity: p.initialSpeed, pellets: p.projectileCount || 1 });
+    else if (kind === 'magazine') Object.assign(out, { capacity: p.capacity || 0, ammo: p.allowedAmmo || [] });
+    else if (['armor', 'rig', 'helmet'].includes(kind)) Object.assign(out, {
+      cls: p.class || 0, durability: p.durability || 0, capacity: p.capacity || 0, blocksHeadset: !!(it.blocksHeadphones || p.blocksHeadset),
+      plates: (p.armorSlots || []).some((s) => s.allowedPlates?.length),
+    });
+    else if (kind === 'backpack') out.capacity = p.capacity || 0;
+    else if (kind === 'medkit') out.hp = p.hitpoints || 0;
+    else if (kind === 'grenade') out.damage = p.fragments || 0;
+    else if (p.uses) out.uses = p.uses;
+    return out;
+  });
+  const nameOf = new Map(items.map((i) => [i.id, i.name]));
+
+  const mText = raw.maps.text, slug = {};
+  const maps = Object.values(raw.maps.data.maps).map((m) => { slug[m.id] = m.normalizedName; return { id: m.normalizedName, name: mText[m.name] || m.normalizedName }; });
+
+  const qText = raw.tasks.text;
+  const tasks = Object.values(raw.tasks.data.tasks).map((t) => ({
+    id: t.id, name: qText[t.name] || t.normalizedName, trader: traders[t.trader]?.name || '',
+    faction: /^(USEC|BEAR)$/.test(t.factionName) ? t.factionName : '',
+    objectives: t.objectives.map((o) => {
+      const where = o.maps?.length ? o.maps : t.map ? [t.map] : [];
+      const need = o.type === 'mark' ? [o.markerItem] : o.type === 'plantItem' ? o.items : o.type === 'useItem' ? o.useAny : [];
+      return {
+        id: o.id, type: o.type, text: qText[o.description] || o.type, optional: !!o.optional, count: o.count || 1,
+        maps: [...new Set(where.map((m) => slug[m]).filter(Boolean))],
+        // When any of several items will do, one name is enough.
+        bring: need?.length && nameOf.has(need[0]) ? [{ name: nameOf.get(need[0]) + (need.length > 1 ? ' (or similar)' : ''), count: o.count || 1 }] : [],
+        keys: (o.requiredKeys || []).map((any) => any.map((k) => nameOf.get(k)).filter(Boolean).join(' or ')).filter(Boolean),
+      };
+    }),
+  })).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+
+  const sellers = new Set(items.flatMap((i) => i.sell.map((s) => s.trader)));
+  const shops = new Set(items.flatMap((i) => i.buy.map((b) => b.trader)));
+  return { items: items.filter((i) => i.kind !== 'preset'), tasks, maps,
+    traders: Object.values(traders).filter((t) => sellers.has(t.name) || shops.has(t.name))
+      .map((t) => ({ name: t.name, levels: t.rates.length, buys: sellers.has(t.name) })) };
+}
+
+async function loadGame(mode, dir, force) {
+  if (!MODES.includes(mode)) mode = MODES[0];
+  const f = path.join(dir, `prices-${mode}.json`);
+  let saved = null;
+  try { saved = JSON.parse(fs.readFileSync(f, 'utf8')); if (saved.version !== VERSION) saved = null; } catch { /* none yet */ }
+  if (saved && !force && Date.now() - saved.fetched < MAX_AGE) return { raw: saved.raw, fetched: saved.fetched, stale: false };
+  try {
+    const raw = await download(mode), fetched = Date.now();
+    shape(raw); // Never save something the app cannot read.
+    fs.writeFileSync(`${f}.tmp`, JSON.stringify({ version: VERSION, fetched, raw }));
+    fs.renameSync(`${f}.tmp`, f);
+    return { raw, fetched, stale: false };
+  } catch (e) {
+    if (saved) return { raw: saved.raw, fetched: saved.fetched, stale: true };
+    throw new Error(`Could not load prices from tarkov.dev. Check your internet, then press Refresh prices. (${e.message})`);
+  }
+}
+
+module.exports = { loadGame, shape, download, MODES };

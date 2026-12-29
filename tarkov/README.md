@@ -1,0 +1,26 @@
+# Raid Ready
+
+A Windows companion for Escape from Tarkov. Prices, items and tasks come from [tarkov.dev](https://tarkov.dev), including the season's own data. Not affiliated with Battlestate Games.
+
+- **Sell prices**: every item a trader will buy, dearest first, with the best trader and the price per slot.
+- **Kit builder**: reads screenshots of your stash, picks the best kit from what you own, and lists what to buy from which trader for the gaps.
+- **Best map**: reads your task list or lets you tick it, then ranks maps by how many tasks one raid can finish.
+
+It never clicks, types or reads anything in the game. It looks at screenshot files the game saves, the ones you add, and tarkov.dev.
+
+## Run it
+
+`npm install`, then `npm start`. `npm test` runs the tests. `npm run dist` builds `dist/RaidReady.exe`. The exe is not signed, so Windows warns the first time.
+
+Reading screenshots needs a Claude API key, entered in Settings and stored encrypted for your Windows account. Everything else works without one.
+
+## Code
+
+| File | What it does |
+|---|---|
+| `src/data.js` | Downloads and saves tarkov.dev data, turns it into the app's shapes |
+| `src/sell.js`, `src/kit.js`, `src/maps.js` | The three screens' logic |
+| `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
+| `src/main.js`, `src/preload.js`, `ui/` | The window |
+
+Kit scores are a rule of thumb, set at the top of `src/kit.js`.

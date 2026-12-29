@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://assets.tarkov.dev; style-src 'self'">
+<title>Raid Ready</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav>
+    <button data-tab="sell" class="on">Sell prices</button>
+    <button data-tab="kit">Kit builder</button>
+    <button data-tab="maps">Best map</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <div class="status">
+    <select id="mode" aria-label="Game mode"></select>
+    <span id="age"></span>
+    <button id="refresh">Refresh prices</button>
+  </div>
+</header>
+<p id="msg" role="status" hidden></p>
+<main>
+  <section id="sell">
+    <div class="bar">
+      <input id="q" type="search" placeholder="Search items" aria-label="Search items">
+      <select id="trader" aria-label="Trader"></select>
+      <select id="sort" aria-label="Sort"><option value="price">Highest price</option><option value="slot">Highest price per slot</option></select>
+      <span id="count" class="dim"></span>
+    </div>
+    <table><thead><tr><th></th><th>Item</th><th>Sell to</th><th class="n">Price</th><th class="n">Per slot</th><th class="n">Slots</th></tr></thead><tbody id="rows"></tbody></table>
+    <button id="more" hidden>Show more</button>
+  </section>
+
+  <section id="kit" hidden>
+    <div class="cols">
+      <div>
+        <h2>What you have</h2>
+        <div class="shots" data-job="gear"></div>
+        <div class="add"><input id="addItem" type="search" placeholder="Add an item by name" aria-label="Add an item by name"><div id="hits"></div></div>
+        <ul id="owned" class="list"></ul>
+        <button id="clearOwned" class="quiet">Clear the list</button>
+      </div>
+      <div>
+        <h2>Your best kit</h2>
+        <div class="bar">
+          <label><input type="checkbox" id="inRaid"> In raid: only use what I have</label>
+          <label>Spend up to <input id="budget" type="number" min="0" step="10000"> ₽</label>
+        </div>
+        <ul id="kitList" class="list"></ul>
+        <p id="missing" class="warn" hidden></p>
+        <div id="shop"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="maps" hidden>
+    <div class="cols">
+      <div>
+        <h2>Your tasks</h2>
+        <div class="shots" data-job="tasks"></div>
+        <div class="bar"><input id="tq" type="search" placeholder="Search tasks" aria-label="Search tasks"><label><input type="checkbox" id="onlyMine"> Only mine</label></div>
+        <ul id="taskList" class="list tall"></ul>
+      </div>
+      <div><h2>Where to go</h2><div id="ranked"></div></div>
+    </div>
+  </section>
+
+  <section id="settings" hidden>
+    <h2>Trader levels</h2>
+    <p class="dim">Set these to match yours. A higher level pays more for your items and opens more to buy.</p>
+    <div id="levels" class="levels"></div>
+    <h2>Your side</h2>
+    <select id="faction" aria-label="Your side"><option value="">Show both</option><option>USEC</option><option>BEAR</option></select>
+    <h2>Claude API key</h2>
+    <p class="dim">Needed only to read screenshots. You pay Anthropic per screenshot. Get a key at <a href="https://platform.claude.com/" target="_blank">platform.claude.com</a>.</p>
+    <div class="bar"><input id="key" type="password" autocomplete="off" aria-label="Claude API key"><button id="saveKey">Save key</button><button id="dropKey" class="quiet">Remove key</button><span id="keyState" class="dim"></span></div>
+    <h2>Screenshot folder</h2>
+    <p id="folder" class="dim"></p>
+    <button id="pickFolder">Choose folder</button>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

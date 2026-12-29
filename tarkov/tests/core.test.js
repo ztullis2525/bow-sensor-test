@@ -1,0 +1,103 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { sellList } = require('../src/sell');
+const { buildKit } = require('../src/kit');
+const { rankMaps } = require('../src/maps');
+const { matchItem, matchTask } = require('../src/match');
+const { shape } = require('../src/data');
+
+const item = (id, kind, x = {}) => ({ id, name: id, shortName: id, kind, w: 1, h: 1, sell: [], buy: [], basePrice: 0, ...x });
+const sold = (trader, rub, level = 1, task = null) => ({ trader, rub, level, task, limit: 0 });
+const gun = (id, x) => item(id, 'weapon', { ammo: ['bad', 'good'], mags: ['mag'], ergo: 40, recoil: 80, rpm: 600, auto: true, ...x });
+const base = [
+  gun('ak'), item('bad', 'ammo', { pen: 10, damage: 60 }), item('good', 'ammo', { pen: 45, damage: 50 }),
+  item('mag', 'magazine', { capacity: 30, ammo: ['bad', 'good'] }),
+];
+const by = (k, slot) => k.kit.find((x) => x.slot === slot);
+
+test('sell list is dearest first and finds the best trader', () => {
+  const items = [item('a', 'other', { sell: [{ trader: 'P', rub: 5 }, { trader: 'T', rub: 9 }] }),
+    item('b', 'other', { w: 2, h: 2, sell: [{ trader: 'P', rub: 20 }] }), item('unsellable', 'other')];
+  assert.deepEqual(sellList(items).map((r) => [r.id, r.trader, r.rub]), [['b', 'P', 20], ['a', 'T', 9]]);
+  assert.equal(sellList(items, { sort: 'slot' })[0].id, 'a');
+  assert.deepEqual(sellList(items, { trader: 'T' }).map((r) => r.id), ['a']);
+});
+
+test('in raid, uses only what you have and buys nothing', () => {
+  const items = base.map((i) => ({ ...i, buy: [sold('P', 1)] }));
+  const k = buildKit(items, [{ id: 'ak' }, { id: 'mag', count: 2 }, { id: 'bad', count: 60 }], { budget: 1e6, inRaid: true });
+  assert.equal(by(k, 'Ammo').id, 'bad'); assert.equal(by(k, 'Magazines').count, 2);
+  assert.equal(k.total, 0); assert.deepEqual(k.shopping, []);
+});
+
+test('ammo for a gun still shows when no spare magazine was seen', () => {
+  const k = buildKit(base, [{ id: 'ak' }, { id: 'good', count: 120 }], { inRaid: true });
+  assert.equal(by(k, 'Ammo').id, 'good'); assert.ok(k.missing.includes('Spare magazines'));
+});
+
+test('buys better ammo when the trader level allows it, counting what you own', () => {
+  const items = base.map((i) => (i.id === 'good' ? { ...i, buy: [sold('P', 500, 3)] } : i.id === 'mag' ? { ...i, buy: [sold('P', 1000)] } : i));
+  const own = [{ id: 'ak' }, { id: 'mag', count: 1 }, { id: 'good', count: 20 }, { id: 'bad', count: 90 }];
+  const hi = buildKit(items, own, { budget: 1e5, traders: { P: 3 } });
+  assert.equal(by(hi, 'Ammo').id, 'good'); assert.equal(by(hi, 'Ammo').need, 70);
+  assert.equal(hi.total, 2 * 1000 + 70 * 500);
+  assert.equal(by(buildKit(items, own, { budget: 1e5, traders: { P: 2 } }), 'Ammo').id, 'bad');
+});
+
+test('never spends over budget and never lists task locked offers', () => {
+  const items = [...base.map((i) => ({ ...i, buy: [sold('P', 900)] })), item('vest', 'armor', { cls: 6, buy: [sold('P', 10, 1, 'task')] })];
+  const k = buildKit(items, [], { budget: 50000 });
+  assert.ok(k.total <= 50000); assert.ok(k.missing.includes('Body armor'));
+});
+
+test('armored rig and body armor are never worn together', () => {
+  const items = [item('vest', 'armor', { cls: 4 }), item('prig', 'rig', { cls: 5, capacity: 20 }), item('rig', 'rig', { cls: 0, capacity: 16 })];
+  const own = items.map((i) => ({ id: i.id }));
+  const k = buildKit(items, own, {});
+  assert.equal(by(k, 'Armored rig').id, 'prig'); assert.ok(!by(k, 'Body armor') && !by(k, 'Rig'));
+  const k2 = buildKit([{ ...items[0], cls: 6 }, items[1], items[2]], own, {});
+  assert.equal(by(k2, 'Body armor').id, 'vest'); assert.equal(by(k2, 'Rig').id, 'rig');
+});
+
+const obj = (id, maps, x = {}) => ({ id, type: 'visit', text: id, maps, count: 1, optional: false, ...x });
+const maps = [{ id: 'customs', name: 'Customs' }, { id: 'woods', name: 'Woods' }, { id: 'factory', name: 'Factory' }, { id: 'night-factory', name: 'Night Factory' }];
+test('best map is the one that finishes the most tasks', () => {
+  const tasks = [
+    { id: '1', name: '1', trader: 'P', objectives: [obj('a', ['customs']), obj('a2', [], { type: 'giveItem' })] },
+    { id: '2', name: '2', trader: 'P', objectives: [obj('b', ['customs'])] },
+    { id: '3', name: '3', trader: 'P', objectives: [obj('c', ['woods']), obj('d', ['customs'])] },
+    { id: '4', name: '4', trader: 'P', objectives: [obj('e', ['woods'])] },
+  ];
+  const r = rankMaps(tasks, maps, ['1', '2', '3']);
+  assert.deepEqual(r.map((m) => [m.id, m.finish, m.tasks]), [['customs', 2, 3], ['woods', 0, 1]]);
+  assert.equal(rankMaps(tasks, maps, ['1', '2', '3'], ['d'])[1].finish, 1);
+  assert.deepEqual(rankMaps(tasks, maps, []), []);
+});
+test('day and night versions of a map count once', () => {
+  const r = rankMaps([{ id: '1', name: '1', trader: '', objectives: [obj('a', ['factory', 'night-factory'])] }], maps, ['1']);
+  assert.deepEqual(r.map((m) => m.name), ['Factory']);
+});
+
+test('names from a screenshot find the right item and task', () => {
+  const items = [item('1', 'medkit', { name: 'Salewa first aid kit', shortName: 'Salewa' }), item('2', 'other', { name: 'Sewing kit', shortName: 'SewKit' })];
+  assert.equal(matchItem({ label: 'Salewa', fullName: 'Salewa first-aid kit' }, items).item.id, '1');
+  assert.equal(matchItem({ label: 'Zzz', fullName: 'Something else' }, items), null);
+  const t = [{ name: 'Gunsmith - Part 1' }, { name: 'Gunsmith - Part 11' }, { name: 'Gunsmith - Part 2' }];
+  assert.equal(matchTask('Gunsmith – Part 11', t).name, 'Gunsmith - Part 11');
+  assert.equal(matchTask('Gunsmith - Part 3', t), null);
+});
+
+test('bare receivers are not offered, and trader level raises the price', () => {
+  const P = { id: 'p', name: 'pn', levels: [{ payRate: 0.4 }, { payRate: 0.5 }] };
+  const offer = (n) => [{ trader: 'p', priceRUB: n, minTraderLevel: 1, buyLimit: 1 }];
+  const it = (id, o) => ({ id, name: id, shortName: id, types: [], width: 1, height: 1, ...o });
+  const raw = {
+    traders: { data: { p: P }, text: { pn: 'Prapor' } }, maps: { data: { maps: {} }, text: {} }, tasks: { data: { tasks: {} }, text: {} },
+    items: { text: {}, data: { items: {
+      g: it('g', { types: ['gun'], properties: { propertiesType: 'ItemPropertiesWeapon', allowedAmmo: ['x'], slots: [{ required: true }] }, buyFromTrader: offer(100),
+        sellToTrader: [{ trader: 'p', priceRUB: 400, price: 400, currency: 'RUB' }] }),
+      s: it('s', { properties: { propertiesType: 'ItemPropertiesPreset', baseItem: 'g', default: true }, buyFromTrader: offer(300) }) } } },
+  };
+  const g = shape(raw, { Prapor: 2 }).items.find((i) => i.id === 'g');
+  assert.deepEqual(g.buy.map((b) => b.rub), [300]); assert.equal(g.sell[0].rub, 500);
+});
