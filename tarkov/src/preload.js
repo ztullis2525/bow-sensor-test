@@ -6,7 +6,9 @@ const call = (name) => async (...a) => {
 };
 contextBridge.exposeInMainWorld('app', {
   ...Object.fromEntries(['load', 'sell', 'kit', 'space', 'maps', 'tasks', 'findItems', 'getState', 'setState', 'claudeStatus', 'setUpClaude', 'dropShots',
-    'shots', 'readShots', 'addShots', 'pickFolder', 'pasteShot', 'startScan'].map((n) => [n, call(n)])),
+    'shots', 'readShots', 'addShots', 'pickFolder', 'pasteShot', 'startScan', 'questMap', 'mapList', 'guns', 'ammo', 'trades'].map((n) => [n, call(n)])),
   onScan: (f) => ipcRenderer.on('scan', (_e, s) => f(s)),
+  onAuto: (f) => ipcRenderer.on('auto', (_e, s) => f(s)),
+  onAutoRead: (f) => ipcRenderer.on('autoRead', (_e, s) => f(s)),
   onShot: (f) => ipcRenderer.on('shot', () => f()),
 });

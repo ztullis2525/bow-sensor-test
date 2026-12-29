@@ -157,3 +157,46 @@ test('quests you are past are ignored, and the next ones are held for', () => {
   const either = [q('x', [], 'ix'), q('y', [], 'iy'), { ...q('z', ['x', 'y'], 'iz'), any: true }];
   assert.deepEqual(keys(questItems(either, ['x'])), [['ix'], ['iz']]);
 });
+
+test('a full name is enough when the label is cut off', () => {
+  const items = [{ ...item('cms', 'surgery'), name: 'CMS surgical kit', shortName: 'CMS' }, { ...item('x', 'other'), name: 'Something else', shortName: 'Ssx' }];
+  assert.equal(matchItem({ label: 'S', fullName: 'CMS surgical kit', kind: 'other' }, items).item.id, 'cms');
+});
+
+test('trades: counts what your items sell for, and holds back quest items', () => {
+  const { tradeList, pickTrades, betterThanSelling } = require('../src/trades');
+  const it = (id, rub, buy = []) => item(id, 'other', { sell: rub ? [{ trader: 'T', rub }] : [], buy });
+  const game = { items: [it('bolt', 1000), it('tool', 9000), it('vest', 50000, [sold('R', 60000)]), it('nut', 500, [sold('P', 700)])], presets: [],
+    barters: [{ id: 'b1', trader: 'R', level: 1, quest: '', in: [{ id: 'bolt', count: 3 }], out: { id: 'vest', count: 1 } },
+      { id: 'b2', trader: 'R', level: 3, quest: '', in: [{ id: 'bolt', count: 1 }], out: { id: 'vest', count: 1 } }],
+    crafts: [{ id: 'c1', station: 'Workbench', level: 1, quest: '', minutes: 90, in: [{ id: 'nut', count: 2 }, { id: 'tool', count: 1, tool: true }], out: { id: 'bolt', count: 4 } }] };
+  const rows = tradeList(game, [{ id: 'bolt', count: 3 }, { id: 'tool', count: 1 }], { hideout: { Workbench: 1 } });
+  const b1 = rows.find((r) => r.id === 'b1'), c1 = rows.find((r) => r.id === 'c1');
+  assert.deepEqual([b1.cost, b1.gain, b1.saves, b1.ready], [3000, 47000, 57000, true]);
+  assert.deepEqual([c1.cost, c1.gain, c1.ready, c1.short], [1400, 2600, false, 1]); // The tool is not used up.
+  assert.deepEqual(pickTrades(rows).map((r) => r.id), ['b1']);
+  assert.equal(betterThanSelling(rows).get('bolt').id, 'b1');
+  const held = tradeList(game, [{ id: 'bolt', count: 3 }], { keep: new Map([['bolt', 2]]) });
+  assert.equal(betterThanSelling(held).size, 0);
+});
+
+test('ammo: best round you can get now is marked', () => {
+  const { ammoFor } = require('../src/ammo');
+  const items = [gun('ak'), item('bad', 'ammo', { pen: 25, damage: 60, buy: [sold('P', 90)] }), item('good', 'ammo', { pen: 45, damage: 50, buy: [sold('P', 900, 4)] })];
+  const game = { items, tasks: [], barters: [], crafts: [] };
+  const best = (o) => ammoFor(game, 'ak', [], o).find((r) => r.best).id;
+  assert.equal(best({}), 'bad'); assert.equal(best({ traders: { P: 4 } }), 'good');
+  assert.deepEqual(ammoFor(game, 'ak', []).map((r) => r.beats), [4, 2]);
+});
+
+test('quest map: pins only open steps on that map, and merges day and night', () => {
+  const { questMap } = require('../src/questmap');
+  const maps = [{ id: 'factory', name: 'Factory', dots: [], exits: [{ name: 'Gate 3', who: 'pmc', x: 0, z: 0 }] }, { id: 'night-factory', name: 'Night Factory', dots: [], exits: [{ name: 'Gate 3', who: 'pmc', x: 1, z: 0 }] }];
+  const spot = (map) => ({ map, x: 5, z: 5 });
+  const tasks = [{ id: 't', name: 'T', trader: 'P', objectives: [
+    { id: 'o1', type: 'visit', text: 'go', maps: ['factory'], spots: [spot('factory'), spot('night-factory')] },
+    { id: 'o2', type: 'visit', text: 'done one', maps: ['factory'], spots: [spot('factory')] },
+    { id: 'o3', type: 'shoot', text: 'kill', maps: ['factory'], spots: [] }, { id: 'o4', type: 'giveItem', text: 'menu', maps: [], spots: [] }] }];
+  const m = questMap('factory', tasks, maps, ['t'], ['o2']);
+  assert.deepEqual([m.steps.length, m.steps[0].spots.length, m.nowhere.map((s) => s.id), m.exits.length], [1, 1, ['o3'], 1]);
+});

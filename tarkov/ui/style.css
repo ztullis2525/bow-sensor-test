@@ -4,7 +4,7 @@
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
 header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; align-items: center; padding: 10px 20px; background: var(--bg); border-bottom: 1px solid var(--line); }
 nav, .status, .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-nav button { background: none; border-color: transparent; font-size: 16px; }
+nav { gap: 2px; } nav button { background: none; border-color: transparent; padding: 6px 9px; }
 nav button.on { color: var(--hot); border-color: var(--hot); }
 button, input, select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 6px 11px; }
 button { cursor: pointer; } button:hover { border-color: var(--hot); } button:disabled { opacity: .5; cursor: default; }
@@ -36,3 +36,13 @@ details.first { border-color: var(--hot); } details ul { list-style: none; margi
 .scan { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 16px; } .scan p { margin: 0 0 10px; }
 .gap { margin-top: 10px; } #space h3 { font-size: 16px; margin: 20px 0 2px; display: flex; justify-content: space-between; align-items: center; gap: 10px; } #space .list li button { flex: none; }
 #folder { overflow-wrap: anywhere; }
+
+label { cursor: pointer; } #autoState { color: var(--hot); margin: 0; } .scan .dim { margin: 6px 0 8px; }
+.mapCols { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); gap: 24px; margin-top: 12px; } @media (max-width: 960px) { .mapCols { grid-template-columns: minmax(0, 1fr); } }
+#map { width: 100%; height: 70vh; background: #0e1113; border: 1px solid var(--line); border-radius: 6px; cursor: grab; touch-action: none; display: block; user-select: none; } #map:active { cursor: grabbing; }
+.pin text { font: 600 12px "Segoe UI", system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: #0e1113; stroke-width: 3px; fill: #fff; } .pin circle { stroke: #0e1113; stroke-width: 1.5px; }
+.pin.step { cursor: pointer; } .pin.step circle { fill: var(--hot); } .pin.step text { fill: #1a1408; stroke: none; } .pin.off { opacity: .2; }
+.pin.pmc circle { fill: #62c98a; } .pin.scav circle { fill: #7fb2ee; } .pin.shared circle { fill: #62c9c0; } .pin.transit circle { fill: #c79bea; } .dots circle { fill: #55605f; }
+.num { flex: none; min-width: 26px; height: 26px; border-radius: 13px; background: var(--hot); color: #1a1408; font-weight: 600; display: grid; place-items: center; } .num.none { background: var(--line); color: var(--dim); }
+.plain { background: none; border: 0; padding: 0; text-align: left; } .picked .plain { color: var(--hot); } #mapSteps { max-height: 76vh; overflow: auto; }
+#ammo td small, .deal small, .deal b { display: block; } tr.best { background: #26241c; } .good { color: #7fd6a0 !important; } .deal { text-align: right; flex: none; width: 230px; } #tradeList li { align-items: flex-start; padding: 10px 0; }

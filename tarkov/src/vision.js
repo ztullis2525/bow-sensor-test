@@ -13,9 +13,11 @@ const JOBS = {
     prompt: `These are Escape from Tarkov screenshots of one player's stash or inventory, possibly several scroll positions of the same stash.
 List every item you can identify, worn, in containers and in the stash.
 - label: the short name exactly as printed on the item's cell. Empty if none is readable.
+- Text on a small coloured tag at a cell's left is a name the player typed for a case. Ignore it, and use the printed name at the right.
 - fullName: the item's full English name as the game writes it.
 - Go cell by cell, left to right and top to bottom, with one entry per cell. An item covering several squares is one cell. Two cells of the same item are two entries.
 - count: the stack number printed on that one cell, or 1 if there is none.
+- The pictures are in the order they were taken. If two disagree about the same spot, trust the later one.
 - When screenshots overlap, list a cell only the first time it appears.
 - Leave out anything you cannot identify. Do not guess at items you cannot see.`,
     schema: obj({ items: { type: 'array', items: obj({ label: { type: 'string' }, fullName: { type: 'string' },
@@ -69,8 +71,13 @@ function parseResult(out) {
   throw new Error(why ? `Claude could not read that: ${why}` : 'Claude could not read that. Try again.');
 }
 
-async function readShots(job, images) {
-  const { prompt, schema } = JOBS[job];
+// With check on, Claude also says what the pictures show, so Auto can ignore a wrong guess.
+const CHECK = `
+shows: "stash" if the player's own stash is open outside a raid, "tasks" if a list of the player's tasks is open, else "other". If it is "other", leave the list empty.`;
+
+async function readShots(job, images, check = false) {
+  let { prompt, schema } = JOBS[job];
+  if (check) { prompt += CHECK; schema = obj({ shows: { type: 'string', enum: ['stash', 'tasks', 'other'] }, ...schema.properties }); }
   if ((await claudeStatus()) === 'signedOut') throw new Error('Claude is not signed in. Open Settings and press Sign in.');
   const content = [
     ...images.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })),

@@ -31,4 +31,4 @@ function createScan(start) {
   };
 }
 
-module.exports = { createScan, MAX_SHOTS };
+module.exports = { createScan, difference, MAX_SHOTS };

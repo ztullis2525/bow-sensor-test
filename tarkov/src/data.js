@@ -7,7 +7,7 @@ const ORDER = require('./quest-order.json');
 const HOST = 'https://json.tarkov.dev';
 const MODES = ['pvp-season', 'regular', 'pve'];
 const MAX_AGE = 60 * 60 * 1000;
-const VERSION = 2;
+const VERSION = 3;
 
 async function get(url) {
   const r = await fetch(url, { signal: AbortSignal.timeout(60000) });
@@ -18,7 +18,8 @@ async function download(mode) {
   const parts = ['items', 'tasks', 'maps', 'traders'];
   const all = await Promise.all(parts.flatMap((p) => [get(`${HOST}/${mode}/${p}`), get(`${HOST}/${mode}/${p}_en`)]));
   const raw = Object.fromEntries(parts.map((p, i) => [p, { data: all[i * 2], text: all[i * 2 + 1] }]));
-  raw.hideout = { data: await get(`${HOST}/${mode}/hideout`) };
+  const [hideout, hideoutText, barters, crafts] = await Promise.all(['hideout', 'hideout_en', 'barters', 'crafts'].map((p) => get(`${HOST}/${mode}/${p}`)));
+  Object.assign(raw, { hideout: { data: hideout, text: hideoutText }, barters, crafts });
   return raw;
 }
 
@@ -102,13 +103,21 @@ function shape(raw, levels = {}) {
     else if (kind === 'backpack') out.capacity = p.capacity || 0;
     else if (kind === 'medkit') out.hp = p.hitpoints || 0;
     else if (kind === 'grenade') out.damage = p.fragments || 0;
+    else if (kind === 'preset') out.base = p.baseItem;
     else if (p.uses) out.uses = p.uses;
     return out;
   });
   const nameOf = new Map(items.map((i) => [i.id, i.name]));
 
   const mText = raw.maps.text, slug = {};
-  const maps = Object.values(raw.maps.data.maps).map((m) => { slug[m.id] = m.normalizedName; return { id: m.normalizedName, name: mText[m.name] || m.normalizedName }; });
+  const flat = (p) => ({ x: p.x, z: p.z });
+  const maps = Object.values(raw.maps.data.maps).map((m) => {
+    slug[m.id] = m.normalizedName;
+    const spots = (list) => (list || []).filter((s) => s.position).map((s) => [Math.round(s.position.x), Math.round(s.position.z)]);
+    return { id: m.normalizedName, name: mText[m.name] || m.normalizedName, dots: [...spots(m.lootContainers), ...spots(m.spawns)],
+      exits: [...(m.extracts || []).filter((e) => e.position).map((e) => ({ name: mText[e.name] || e.name, who: e.faction, ...flat(e.position) })),
+        ...(m.transits || []).filter((e) => e.position).map((e) => ({ name: mText[e.description] || 'Transit', who: 'transit', ...flat(e.position) }))] };
+  });
 
   const qText = raw.tasks.text;
   const tasks = Object.values(raw.tasks.data.tasks).map((t) => ({
@@ -122,6 +131,8 @@ function shape(raw, levels = {}) {
         id: o.id, type: o.type, text: qText[o.description] || o.type, optional: !!o.optional, count: o.count || 1,
         maps: [...new Set(where.map((m) => slug[m]).filter(Boolean))],
         found: !!o.foundInRaid,
+        spots: [...(o.zones || []).filter((z) => z.position).map((z) => ({ map: slug[z.map], ...flat(z.position) })),
+          ...(o.possibleLocations || []).flatMap((l) => (l.positions || []).map((p) => ({ map: slug[l.map], ...flat(p) })))].filter((s) => s.map),
         needs: ['giveItem', 'plantItem'].includes(o.type) ? o.items || [] : o.type === 'mark' ? [o.markerItem] : [],
         // When any of several items will do, one name is enough.
         bring: need?.length && nameOf.has(need[0]) ? [{ name: nameOf.get(need[0]) + (need.length > 1 ? ' (or similar)' : ''), count: o.count || 1 }] : [],
@@ -135,9 +146,20 @@ function shape(raw, levels = {}) {
     if (!MONEY.has(r.item)) hideout[r.item] = (hideout[r.item] || 0) + r.count;
   }
 
+  const station = {}, hText = raw.hideout?.text || {}, stations = [];
+  for (const st of Object.values(raw.hideout?.data || {})) station[st.id] = { name: hText[st.name] || st.normalizedName, levels: st.levels.length };
+  const questName = new Map(tasks.map((t) => [t.id, t.name]));
+  const quest = (id) => (id ? questName.get(id) || 'a quest' : '');
+  const inputs = (list) => list.map((r) => ({ id: r.item, count: r.count, tool: !!r.attributes?.tool, note: r.attributes?.minLevel ? `level ${r.attributes.minLevel} or higher` : '' }));
+  const barters = (raw.barters || []).filter((b) => traders[b.trader]).map((b) => ({ id: b.id, trader: traders[b.trader].name, level: b.minTraderLevel || 1,
+    quest: quest(b.taskUnlock), limit: b.buyLimit || 0, in: inputs(b.requiredItems), out: { id: b.offeredItem.item, count: b.offeredItem.count } }));
+  const crafts = (raw.crafts || []).filter((c) => station[c.station] && c.productItem && !c.requiredQuestItems?.length && !c.gameEditions?.length).map((c) => ({ id: c.id, station: station[c.station].name, level: c.level,
+    quest: quest(c.taskUnlock), minutes: Math.round(c.duration / 60), in: inputs(c.requiredItems), out: { id: c.productItem.item, count: c.productItem.count } }));
+  for (const s of Object.values(station)) if (crafts.some((c) => c.station === s.name)) stations.push(s);
+
   const sellers = new Set(items.flatMap((i) => i.sell.map((s) => s.trader)));
   const shops = new Set(items.flatMap((i) => i.buy.map((b) => b.trader)));
-  return { items: items.filter((i) => i.kind !== 'preset'), tasks, maps, hideout,
+  return { items: items.filter((i) => i.kind !== 'preset'), tasks, maps, hideout, barters, crafts, stations, presets: items.filter((i) => i.kind === 'preset'),
     traders: Object.values(traders).filter((t) => sellers.has(t.name) || shops.has(t.name))
       .map((t) => ({ name: t.name, levels: t.rates.length, buys: sellers.has(t.name) })) };
 }

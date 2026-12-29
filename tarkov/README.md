@@ -6,8 +6,12 @@ A Windows companion for Escape from Tarkov. Prices, items and tasks come from [t
 - **My stash**: scan after each raid to see what changed, or use the Sold, Bought and Lost buttons. Shows what your quests still need, and lists what to sell to which trader to free up room, and what to keep for tasks, the hideout and your kit.
 - **Kit builder**: picks the best kit from what you own, and lists what to buy from which trader for the gaps.
 - **Best map**: reads your task list or lets you tick it, then ranks maps by how many tasks one raid can finish.
+- **Quest map**: pins for your open quest steps, and the exits.
+- **Ammo**: every round for your gun, what armor it beats and where to get it.
+- **Trades**: barters and crafts that beat selling your items.
+- **Auto** (off until you tick it): watches for your stash and task list and updates your lists by itself.
 
-It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9), pictures of your screen.
+It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9) or have Auto on, pictures of your screen. Auto finds the right screen on the PC itself, and sends pictures to Claude only when your stash or tasks changed.
 
 ## Run it
 
@@ -25,6 +29,9 @@ Reading screenshots uses Claude Code on the same PC, signed in to your own Claud
 | `src/quest-order.json` | What each quest needs first. Made by `npm run quests` from the [Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com) (CC BY-SA); run it after a big patch |
 | `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
 | `src/scan.js` | Picks which pictures to keep during a stash scan |
+| `src/screens.js`, `src/auto.js` | Auto: spots the stash or task screen, and decides what to read |
+| `src/questmap.js`, `src/map-fit.js` | Quest pins, and how game positions sit on the map drawings |
+| `src/ammo.js`, `src/trades.js` | The Ammo and Trades screens |
 | `src/main.js`, `src/preload.js`, `ui/` | The window |
 
 Kit scores are a rule of thumb, set at the top of `src/kit.js`.

@@ -22,9 +22,12 @@ function matchItem({ label, fullName, kind }, items) {
   let best = null, score = 0;
   const l = norm(label);
   for (const it of items) {
-    const short = l && norm(it.shortName) === l ? 1 : similarity(label, it.shortName) * 0.75;
+    const s0 = norm(it.shortName);
+    // Long labels are cut off at the edge of the cell.
+    const short = l && s0 === l ? 1 : l.length > 4 && s0.startsWith(l) ? 0.9 : similarity(label, it.shortName) * 0.75;
     const full = similarity(fullName, it.name);
     let s = short * 0.6 + full * 0.4;
+    if (full === 1) s = Math.max(s, 0.85); // The full name says it all, even if the label was cut off.
     if (kind && it.kind === kind) s += 0.1;
     if (s > score) { score = s; best = it; }
   }

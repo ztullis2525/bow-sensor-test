@@ -13,6 +13,9 @@
     <button data-tab="stash">My stash</button>
     <button data-tab="kit">Kit builder</button>
     <button data-tab="maps">Best map</button>
+    <button data-tab="where">Quest map</button>
+    <button data-tab="ammo">Ammo</button>
+    <button data-tab="trades">Trades</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <div class="status">
@@ -39,7 +42,12 @@
       <div>
         <h2>What you have</h2>
         <div class="scan">
-          <p><b>Scan your stash after each raid</b><br>In Tarkov, open your stash and press <b id="hotkey">Ctrl+F9</b>. After the beep, scroll down slowly. At the bottom, press it again. The app swaps in your new stash and shows what changed.</p>
+          <label><input type="checkbox" id="auto"> <b>Auto</b>: update by itself while I play</label>
+          <p class="dim">Opens nothing and clicks nothing. When you open your stash or tasks in Tarkov, it looks at the screen and updates your lists. Scroll your stash from top to bottom so it can also remove what is gone. It sends pictures to Claude only when something changed.</p>
+          <p id="autoState" role="status" hidden></p>
+        </div>
+        <div class="scan">
+          <p><b>Or scan it yourself</b><br>In Tarkov, open your stash and press <b id="hotkey">Ctrl+F9</b>. After the beep, scroll down slowly. At the bottom, press it again. The app swaps in your new stash and shows what changed.</p>
           <div class="bar"><button id="startScan" class="main">Start in 5 seconds</button><span id="scanState" class="dim" role="status"></span></div>
         </div>
         <div class="add"><input id="addItem" type="search" placeholder="Add an item by name" aria-label="Add an item by name"><div id="hits"></div></div>
@@ -75,10 +83,36 @@
     </div>
   </section>
 
+  <section id="where" hidden>
+    <div class="bar"><select id="mapPick" aria-label="Map"></select>
+      <label><input type="checkbox" id="exPmc" checked> PMC exits</label><label><input type="checkbox" id="exScav"> Scav exits</label><label><input type="checkbox" id="exTransit"> Transits</label>
+      <button id="mapFit">Show whole map</button></div>
+    <div class="mapCols"><div><svg id="map" role="img" aria-label="Map with your quest spots"></svg><p id="mapNote" class="dim"></p></div><div id="mapSteps"></div></div>
+  </section>
+
+  <section id="ammo" hidden>
+    <div class="bar"><label>Your gun <select id="gun"></select></label></div>
+    <p class="dim">Best at going through armor first. "Beats armor" is a rule of thumb for fresh armor: a round with 40 penetration usually goes through class 4.</p>
+    <table><thead><tr><th></th><th>Round</th><th class="n">Penetration</th><th class="n">Damage</th><th class="n">Beats armor</th><th class="n">You have</th><th>Where to get it</th></tr></thead><tbody id="rounds"></tbody></table>
+  </section>
+
+  <section id="trades" hidden>
+    <div class="bar">
+      <select id="tradeView" aria-label="Which trades"><option value="ready">I have everything for</option><option value="close">I have some of it for</option><option value="all">All trades</option></select>
+      <input id="tradeQ" type="search" placeholder="Search trades" aria-label="Search trades">
+      <label><input type="checkbox" id="tradeLocked"> Show locked ones</label><span id="tradeCount" class="dim"></span>
+    </div>
+    <p class="dim">Compares selling your items as they are with trading or crafting them first. Best deal on top. Set your trader and hideout levels in Settings.</p>
+    <ul id="tradeList" class="list"></ul>
+  </section>
+
   <section id="settings" hidden>
     <h2>Trader levels</h2>
     <p class="dim">Set these to match yours. They set what you can buy, what your items sell for, and which quests come next.</p>
     <div id="levels" class="levels"></div>
+    <h2>Hideout levels</h2>
+    <p class="dim">Used to show which crafts you can do.</p>
+    <div id="stations" class="levels"></div>
     <h2>Your side</h2>
     <select id="faction" aria-label="Your side"><option value="">Show both</option><option>USEC</option><option>BEAR</option></select>
     <h2>Reading screenshots</h2>
