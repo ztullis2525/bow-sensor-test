@@ -19,16 +19,30 @@ List every item you can identify, worn, in containers and in the stash.
 - count: the stack number printed on that one cell, or 1 if there is none.
 - The pictures are in the order they were taken. If two disagree about the same spot, trust the later one.
 - When screenshots overlap, list a cell only the first time it appears.
+- pic: which picture the cell is in, counting from 1. y: how far down that picture the middle of the cell is, from 0 (top edge) to 100 (bottom edge).
+- place: "stash" for the player's stash grid, "worn" for gear, pockets, rig, backpack and pouch on the character, "case" for a separate case window that is open on top.
+- caseTitle: for "case", the title of that window. Otherwise empty.
+covered: the numbers of the pictures where a window, tooltip or menu hides part of the stash grid.
 - Leave out anything you cannot identify. Do not guess at items you cannot see.`,
     schema: obj({ items: { type: 'array', items: obj({ label: { type: 'string' }, fullName: { type: 'string' },
-      kind: { type: 'string', enum: KINDS }, count: { type: 'integer' } }) } }),
+      kind: { type: 'string', enum: KINDS }, count: { type: 'integer' }, pic: { type: 'integer' }, y: { type: 'number' },
+      place: { type: 'string', enum: ['stash', 'worn', 'case'] }, caseTitle: { type: 'string' } }) }, covered: { type: 'array', items: { type: 'integer' } } }),
   },
   tasks: {
     prompt: `These are Escape from Tarkov screenshots of a player's task list.
 List the name of every task shown as active or in progress, exactly as written, including any "Part 1" style number.
-Leave out tasks shown as completed, failed, locked, or available but not yet accepted.`,
-    schema: obj({ tasks: { type: 'array', items: { type: 'string' } } }),
+Leave out tasks shown as completed, failed, locked, or available but not yet accepted.
+section: which list is open. "side" for the character's list of side tasks, "all" for one list with every active task, "other" for story, operational (daily) or one trader's tasks.
+whole: true only if you can tell that no active task of that list is missing from the pictures: no search or filter is on, and there is no scroll bar, or both its top and its bottom position are shown. If unsure, false.`,
+    schema: obj({ tasks: { type: 'array', items: { type: 'string' } }, section: { type: 'string', enum: ['side', 'all', 'other'] }, whole: { type: 'boolean' } }),
   },
+};
+
+// Asked once when the app itself cannot tell which screen is open. It then remembers how that screen looks.
+JOBS.which = {
+  prompt: `This is a picture of a PC screen. Is the game Escape from Tarkov open on one of these screens?
+shows: "stash" if the player's own stash grid is open on the character screen, outside a raid. "tasks" if the character screen's list of the player's tasks is open. "other" for anything else, including the main menu, a trader, the hideout, or an inventory during a raid.`,
+  schema: obj({ shows: { type: 'string', enum: ['stash', 'tasks', 'other'] } }),
 };
 
 function findClaude() {

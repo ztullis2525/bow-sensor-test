@@ -23,31 +23,39 @@ test('knows the stash from a raid, the task list and everything else', () => {
   assert.equal(lookAt(menu({ tab: [245, 350] }), W, H).screen, '', 'the Health tab');
   assert.equal(lookAt(Buffer.alloc(W * H * 4, 230), W, H).screen, '', 'a bright picture');
   const top = lookAt(menu({ tab: gear, bar: [53, 176] }), W, H), end = lookAt(menu({ tab: gear, bar: [500, 626] }), W, H);
-  assert.deepEqual([top.top, top.bottom, end.top, end.bottom], [true, false, false, true]);
+  assert.ok(Math.abs(top.bar[0] - 53 / 720) < 0.004 && Math.abs(end.bar[1] - 626 / 720) < 0.004);
 });
 
-const page = (n) => Array.from({ length: 200 }, (_, i) => ((i * 7 + n * 31) % 97) * 2);
-const stash = (from, to) => ({ screen: 'stash', tab: 0.33, bar: [from, to], top: from < 0.08, bottom: to > 0.86 });
+test('still knows the stash on a dim or a bright screen', () => {
+  for (const f of [0.6, 1.15]) assert.equal(lookAt(menu({ tab: gear }).map((v) => Math.min(255, v * f)), W, H).screen, 'stash');
+});
+
+const page = (n) => Array.from({ length: 2000 }, (_, i) => ((i * 7 + n * 31) % 97) * 2);
+const stash = (from, to) => ({ screen: 'stash', bar: [from, to] });
 // Shows each picture for two seconds, then closes the screen.
 function play(auto, list, start = 0) {
-  let now = start; const reads = [], kept = [];
-  const go = (look, grey, ms) => { for (let t = 0; t < ms; t += 350) { now += 350; const r = auto.add(look, grey, now); if (r.keep) kept.push(r.keep); if (r.read) reads.push(r.read); } };
+  let now = start; const reads = [];
+  const go = (look, grey, ms) => { for (let t = 0; t < ms; t += 350) { now += 350; const r = auto.add(look, grey, now); if (r.read) reads.push(r.read); } };
   for (const [look, grey] of list) go(look, grey, 2000);
   go({ screen: '' }, page(99), 3000);
-  return { reads, kept, now };
+  return { reads, now };
 }
 
-test('Auto reads a whole scroll once, and not again when nothing changed', () => {
-  const auto = createAuto(), scroll = [[stash(0.075, 0.35), page(1)], [stash(0.34, 0.62), page(2)], [stash(0.6, 0.87), page(3)]];
-  const a = play(auto, scroll);
-  assert.equal(a.reads.length, 1); assert.equal(a.reads[0].full, true); assert.equal(a.reads[0].ids.length, 3);
-  const b = play(auto, scroll, a.now);
+test('Auto reads a scroll once, and later only the part that changed', () => {
+  const auto = createAuto(), top = stash(0.074, 0.35), mid = stash(0.34, 0.616), end = stash(0.593, 0.869);
+  const a = play(auto, [[top, page(1)], [mid, page(2)], [end, page(3)]]);
+  assert.deepEqual(a.reads.map((r) => r.ids.length), [3]);
+  const b = play(auto, [[top, page(1)], [mid, page(2)], [end, page(3)]], a.now);
   assert.equal(b.reads.length, 0);
-  const c = play(auto, [[stash(0.075, 0.35), page(7)]], b.now);
-  assert.equal(c.reads.length, 1); assert.equal(c.reads[0].full, false, 'only the top was seen');
+  const sold = page(2).map((v, i) => (i < 14 ? (v + 90) % 200 : v)); // One cell is different now.
+  const c = play(auto, [[top, page(1)], [mid, sold], [end, page(3)]], b.now);
+  assert.deepEqual(c.reads.map((r) => r.ids.length), [1]);
+  // Back to how it first looked is a change too.
+  assert.equal(play(auto, [[mid, page(2)]], c.now).reads.length, 1);
 });
 
-test('Auto does not call it the whole stash when a part was skipped', () => {
-  const r = play(createAuto(), [[stash(0.075, 0.35), page(1)], [stash(0.6, 0.87), page(3)]]);
-  assert.equal(r.reads[0].full, false);
+test('Auto does not mix the old look of a list with the new one', () => {
+  const auto = createAuto(), look = { screen: 'tasks' }, reads = [];
+  for (let t = 350; t < 60000; t += 350) { const r = auto.add(look, page(t < 25000 ? 1 : 2), t); if (r.read) reads.push(r.read.ids.length); }
+  assert.deepEqual(reads, [1, 1]);
 });

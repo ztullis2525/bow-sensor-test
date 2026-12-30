@@ -82,50 +82,37 @@ const drawShots = guard(async () => {
 });
 const paste = guard(async () => { await app.pasteShot(); say(''); await drawShots(); });
 let reading = false;
-async function read(job, ids, go, whole = false, auto = null) {
+async function read(job, ids, go, how = {}) {
   if (reading) throw new Error('Still reading the last pictures. Try again in a moment.');
   reading = true;
   if (go) { go.disabled = true; go.textContent = 'Reading…'; }
-  if (!auto) say('');
+  if (!how.auto) say('');
   try {
-    const r = await app.readShots(job, ids, auto);
+    const loot = !how.auto && job === 'gear' && $('#loot').checked;
+    const r = await app.readShots(job, ids, { ...how, loot });
     if (r.skip) return;
     ids.forEach((i) => unticked.add(i));
-    let note = '';
+    const some = (l) => l.slice(0, 6).join(', ') + (l.length > 6 ? ` and ${l.length - 6} more` : '');
+    const items = (l) => some(l.map((x) => (x.n > 1 ? `${x.n} × ${x.name}` : x.name)));
+    let note;
     if (job === 'gear') {
-      const loot = !auto && $('#loot').checked, had = S.owned;
-      if (!r.found.length && auto) return;
-      // Half the stash missing is more likely a bad reading than a big sale, so Auto never removes that much.
-      const doubt = auto && whole && r.found.length < had.length / 2;
-      if (doubt) whole = false;
-      // A full scan is the whole stash. Single pictures update what they show, and loot is added on top.
-      const owned = new Map(whole && !loot ? [] : S.owned.map((o) => [o.id, o]));
-      for (const f of r.found) {
-        const old = owned.get(f.id)?.count || 0;
-        // Auto that saw only part of the stash cannot tell what is gone, so it never lowers a count.
-        owned.set(f.id, { ...f, count: loot ? f.count + old : auto && !whole ? Math.max(old, f.count) : f.count });
-      }
-      if (r.found.length) await setOwned([...owned.values()]);
-      if (!auto) $('#loot').checked = false;
-      note = `${auto ? 'Auto updated your stash. ' : ''}Found ${r.found.length} items. Check the list.`;
-      if ((whole || auto) && !loot && had.length) {
-        const now = new Map(S.owned.map((o) => [o.id, o])), old = new Map(had.map((o) => [o.id, o.count]));
-        const added = [...now.values()].filter((o) => o.count > (old.get(o.id) || 0)).map((o) => `${o.count - (old.get(o.id) || 0)} × ${o.name}`);
-        const gone = had.filter((o) => !now.has(o.id)).map((o) => o.name);
-        const some = (l) => l.slice(0, 6).join(', ') + (l.length > 6 ? ` and ${l.length - 6} more` : '');
-        note += added.length ? ` New: ${some(added)}.` : ' Nothing new.';
-        if (gone.length) note += ` Gone: ${some(gone)}.`;
-        if (doubt) note += ' Much of your stash was missing from the pictures, so nothing was removed.';
-        else if (auto && !whole) note += ' It did not see the whole stash, so nothing was removed.';
-      }
+      if (r.added.length || r.removed.length) await setOwned(r.owned); else await save({ owned: r.owned });
+      if (!how.auto) $('#loot').checked = false;
+      note = `${how.auto ? 'Auto read your stash.' : `Found ${r.count} items.`}${r.added.length ? ` Added: ${items(r.added)}.` : ''}${r.removed.length ? ` Removed: ${items(r.removed)}.` : ''}`;
+      if (!r.added.length && !r.removed.length) note += ' Nothing changed.';
+      if (how.auto && !r.placed) note += ' It could not see the scroll bar, so it did not remove anything.';
     } else {
-      await save({ active: [...new Set([...S.active, ...r.found])] }); await drawSpace();
-      note = `${auto ? 'Auto read your task list. ' : ''}Found ${r.found.length} tasks.`; $('#onlyMine').checked = true;
-      drawTasks(); await drawMaps();
+      if (r.added.length || r.removed.length) questsBefore = { active: S.active, finished: S.finished };
+      await save({ active: r.active, finished: r.finished });
+      $('#undoQuests').hidden = !questsBefore; $('#onlyMine').checked = true;
+      drawTasks(); await Promise.all([drawMaps(), drawSpace(), drawTrades()]);
+      note = `${how.auto ? 'Auto read your task list' : 'Read your task list'}: ${r.count} task${r.count === 1 ? '' : 's'}.${r.added.length ? ` Added: ${some(r.added)}.` : ''}${r.removed.length ? ` Finished: ${some(r.removed)}.` : ''}`;
     }
-    say(note + (r.unknown.length ? ` Could not place: ${r.unknown.join(', ')}.` : ''));
+    if (how.auto) $('#autoLast').textContent = `${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}: ${note}`;
+    say(note + (r.unknown.length ? ` Could not place: ${some(r.unknown)}.` : ''));
   } finally { reading = false; await drawShots(); }
 }
+let questsBefore = null;
 const onScan = guard(async (s) => {
   const label = $('#scanState');
   $('#startScan').disabled = s.state !== 'done';
@@ -137,22 +124,26 @@ const onScan = guard(async (s) => {
   if (!s.ids.length) return;
   $('[data-tab=stash]').click();
   label.textContent = `Reading ${s.ids.length} picture${s.ids.length === 1 ? '' : 's'}…`;
-  try { await read('gear', s.ids, null, true); } finally { label.textContent = ''; }
+  try { await read('gear', s.ids, null, { whole: true }); } finally { label.textContent = ''; }
 });
 
 // ---- Auto. One reading at a time, in order: each may show a different part of the stash.
 const autoNext = [];
 const onAutoRead = guard(async (s) => {
-  if (s) {
-    if (s.full) autoNext.splice(0, autoNext.length, ...autoNext.filter((x) => x.job !== s.job)); // It covers the older ones.
-    autoNext.push(s);
-  }
+  if (s) autoNext.push(s);
   if (!autoNext.length) return;
-  if (reading || !info) { setTimeout(() => onAutoRead(), 2000); return; }
-  const x = autoNext.shift(), label = $('#autoState').textContent;
-  $('#autoState').textContent = `Reading ${x.ids.length} picture${x.ids.length === 1 ? '' : 's'}…`;
-  try { await read(x.job, x.ids, null, x.full, { tab: x.tab }); } finally { $('#autoState').textContent = label; if (autoNext.length) setTimeout(() => onAutoRead(), 500); }
+  if (reading || !info) { setTimeout(() => onAutoRead(), 1000); return; }
+  const x = autoNext.shift();
+  $('#autoBusy').textContent = `Reading ${x.ids.length} picture${x.ids.length === 1 ? '' : 's'}…`;
+  try { await read(x.job, x.ids, null, { auto: true, strip: x.strip }); } catch (e) { $('#autoLast').textContent = `The last reading failed: ${e.message}`; throw e; }
+  finally { $('#autoBusy').textContent = ''; if (autoNext.length) setTimeout(() => onAutoRead(), 300); }
 });
+const showAuto = (s) => { $('#autoBar').hidden = !s.text; $('#autoState').textContent = s.text; $('#autoBar').dataset.step = s.step; };
+const onAutoView = (v) => {
+  if (v.thumb) { $('#autoThumb').src = v.thumb; $('#autoThumb').hidden = false; }
+  $('#autoSeen').textContent = v.seen ? `Last saw your ${v.seen.screen === 'stash' ? 'stash' : 'task list'} at ${new Date(v.seen.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    : v.open ? 'Tarkov is running, but Auto has not seen your stash or tasks yet.' : 'Auto has not found Tarkov yet.';
+};
 
 // ---- Kit
 let before = null;
@@ -415,9 +406,12 @@ document.addEventListener('drop', guard(async (e) => {
   await read(job, ids, go);
 }));
 app.onScan(onScan);
-app.onAuto((s) => { $('#autoState').textContent = s.text; $('#autoState').hidden = !s.text; });
+app.onAuto(showAuto); app.onAutoView(onAutoView); app.autoStatus().then(showAuto);
+$('#autoSave').onclick = guard(async () => { await app.saveView(); say('Saved a picture to your desktop.'); });
+$('#autoAgain').onclick = guard(async () => { await app.forgetScreens(); say('Auto starts over. Open your stash in Tarkov.'); });
+$('#undoQuests').onclick = guard(async () => { await save(questsBefore); questsBefore = null; $('#undoQuests').hidden = true; drawTasks(); await Promise.all([drawMaps(), drawSpace(), drawTrades()]); });
 app.onAutoRead(onAutoRead);
-$('#auto').onchange = guard(async () => { await save({ auto: $('#auto').checked }); if (S.auto && (await app.claudeStatus()) !== 'ready') say('Auto needs Claude. Set it up in Settings first.'); });
+$('#auto').onchange = guard(async () => { await save({ auto: $('#auto').checked }); });
 $('#mapPick').onchange = guard(async () => { mapId = $('#mapPick').value; picked = ''; await drawWhere(); });
 for (const id of ['#exPmc', '#exScav', '#exTransit']) $(id).onchange = () => mapData && drawPins();
 $('#mapFit').onclick = () => { if (mapData) { view = { x: 0, y: 0, w: mapData.size[0], h: mapData.size[1] }; placeView(); } };

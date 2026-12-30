@@ -11,7 +11,7 @@ A Windows companion for Escape from Tarkov. Prices, items and tasks come from [t
 - **Trades**: barters and crafts that beat selling your items.
 - **Auto** (off until you tick it): watches for your stash and task list and updates your lists by itself.
 
-It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9) or have Auto on, pictures of your screen. Auto finds the right screen on the PC itself, and sends pictures to Claude only when your stash or tasks changed.
+It never clicks or types in the game, or reads its memory. It looks at tarkov.dev, screenshot files, and, while you run a stash scan (Ctrl+F9) or have Auto on, pictures of your screen. Auto finds the right screen on the PC itself, and sends pictures to Claude only when your stash or tasks changed. If it does not know a menu in Tarkov, it shows Claude one small picture of the screen, at most 20 an hour, and remembers how your stash and task screens look.
 
 ## Run it
 
@@ -30,6 +30,7 @@ Reading screenshots uses Claude Code on the same PC, signed in to your own Claud
 | `src/vision.js`, `src/match.js` | Reads screenshots with Claude, matches names to real items and tasks |
 | `src/scan.js` | Picks which pictures to keep during a stash scan |
 | `src/screens.js`, `src/auto.js` | Auto: spots the stash or task screen, and decides what to read |
+| `src/stash.js` | Adds and removes stash items and quests after a reading |
 | `src/questmap.js`, `src/map-fit.js` | Quest pins, and how game positions sit on the map drawings |
 | `src/ammo.js`, `src/trades.js` | The Ammo and Trades screens |
 | `src/main.js`, `src/preload.js`, `ui/` | The window |

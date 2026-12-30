@@ -24,6 +24,7 @@
     <button id="refresh">Refresh prices</button>
   </div>
 </header>
+<div id="autoBar" hidden><span id="autoState" role="status"></span> <span id="autoBusy" role="status"></span></div>
 <p id="msg" role="status" hidden></p>
 <main>
   <section id="sell">
@@ -43,8 +44,10 @@
         <h2>What you have</h2>
         <div class="scan">
           <label><input type="checkbox" id="auto"> <b>Auto</b>: update by itself while I play</label>
-          <p class="dim">Opens nothing and clicks nothing. When you open your stash or tasks in Tarkov, it looks at the screen and updates your lists. Scroll your stash from top to bottom so it can also remove what is gone. It sends pictures to Claude only when something changed.</p>
-          <p id="autoState" role="status" hidden></p>
+          <p class="dim">Opens nothing and clicks nothing. Click Character in Tarkov to show your stash and it updates this list: new items are added, and items that are gone are removed. It does the same with your quests when you open Tasks. It can only check the part of the stash you scroll to.</p>
+          <p id="autoLast"></p>
+          <details><summary>What Auto sees</summary><p id="autoSeen">Turn Auto on first.</p><img id="autoThumb" alt="The last picture Auto took of Tarkov" hidden>
+            <div class="bar"><button id="autoSave">Save this picture to my desktop</button><button id="autoAgain" class="quiet">Start over</button></div></details>
         </div>
         <div class="scan">
           <p><b>Or scan it yourself</b><br>In Tarkov, open your stash and press <b id="hotkey">Ctrl+F9</b>. After the beep, scroll down slowly. At the bottom, press it again. The app swaps in your new stash and shows what changed.</p>
@@ -76,7 +79,7 @@
       <div>
         <h2>Your tasks</h2>
         <div class="shots" data-job="tasks"></div>
-        <div class="bar"><input id="tq" type="search" placeholder="Search tasks" aria-label="Search tasks"><label><input type="checkbox" id="onlyMine"> Only mine</label></div>
+        <div class="bar"><input id="tq" type="search" placeholder="Search tasks" aria-label="Search tasks"><label><input type="checkbox" id="onlyMine"> Only mine</label><button id="undoQuests" hidden>Undo last change</button></div>
         <ul id="taskList" class="list tall"></ul>
       </div>
       <div><h2>Where to go</h2><div id="ranked"></div></div>

@@ -5,9 +5,9 @@ const LONGEST = 90000;
 const CHANGED = 0.03, STILL = 0.015; // share of the picture that changed
 
 // Counts changed spots, not brightness: one page of a dark stash is about as bright as the next.
-function difference(a, b) {
+function difference(a, b, by = 10) {
   let n = 0;
-  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 10) n++;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > by) n++;
   return n / a.length;
 }
 
