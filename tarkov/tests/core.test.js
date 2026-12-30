@@ -158,6 +158,12 @@ test('quests you are past are ignored, and the next ones are held for', () => {
   assert.deepEqual(keys(questItems(either, ['x'])), [['ix'], ['iz']]);
 });
 
+test('the name printed on a gun beats the guessed full name', () => {
+  const gun = (id, shortName, name) => ({ ...item(id, 'weapon'), shortName, name });
+  const items = [gun('n', 'AK-74N', 'Kalashnikov AK-74N 5.45x39 assault rifle'), gun('m', 'AK-74M', 'Kalashnikov AK-74M 5.45x39 assault rifle')];
+  for (const [label, id] of [['AK-74N', 'n'], ['AK-74M', 'm']]) assert.equal(matchItem({ label, fullName: items[id === 'n' ? 1 : 0].name, kind: 'weapon' }, items).item.id, id);
+});
+
 test('a full name is enough when the label is cut off', () => {
   const items = [{ ...item('cms', 'surgery'), name: 'CMS surgical kit', shortName: 'CMS' }, { ...item('x', 'other'), name: 'Something else', shortName: 'Ssx' }];
   assert.equal(matchItem({ label: 'S', fullName: 'CMS surgical kit', kind: 'other' }, items).item.id, 'cms');

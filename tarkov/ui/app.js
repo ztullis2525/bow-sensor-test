@@ -108,6 +108,7 @@ async function read(job, ids, go, how = {}) {
       drawTasks(); await Promise.all([drawMaps(), drawSpace(), drawTrades()]);
       note = `${how.auto ? 'Auto read your task list' : 'Read your task list'}: ${r.count} task${r.count === 1 ? '' : 's'}.${r.added.length ? ` Added: ${some(r.added)}.` : ''}${r.removed.length ? ` Finished: ${some(r.removed)}.` : ''}`;
     }
+    if (how.auto && r.story) note = 'Auto saw your tasks, but not the Side list. Click Side in Tarkov to show your quests.';
     if (how.auto) $('#autoLast').textContent = `${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}: ${note}`;
     say(note + (r.unknown.length ? ` Could not place: ${some(r.unknown)}.` : ''));
   } finally { reading = false; await drawShots(); }
@@ -158,7 +159,7 @@ const change = (list, sign) => {
   const owned = new Map(S.owned.map((o) => [o.id, { ...o }]));
   for (const { id, name, icon: pic, count } of list) {
     const o = owned.get(id) || { id, name, icon: pic, count: 0, sure: true };
-    o.count += sign * count;
+    o.count += sign * count; if (sign > 0) o.ok = true;
     if (o.count > 0) owned.set(id, o); else owned.delete(id);
   }
   return setOwned([...owned.values()]);
@@ -189,13 +190,19 @@ const drawKit = guard(async () => {
     el('span', { class: 'grow' }, o.name, o.sure === false && el('small', { class: 'warn' }, 'Not sure about this one')),
     el('input', { type: 'number', min: 1, value: o.count, ariaLabel: `How many ${o.name}` }),
     el('button', { class: 'quiet', onclick: guard(() => setOwned(S.owned.filter((x) => x.id !== o.id))) }, 'Remove'))));
-  $('#owned').querySelectorAll('input').forEach((inp, i) => { inp.onchange = guard(() => setOwned(S.owned.map((x, j) => (i === j ? { ...x, sure: true, count: Math.max(1, Math.floor(+inp.value) || 1) } : x)))); });
+  $('#owned').querySelectorAll('input').forEach((inp, i) => { inp.onchange = guard(() => setOwned(S.owned.map((x, j) => (i === j ? { ...x, sure: true, ok: true, count: Math.max(1, Math.floor(+inp.value) || 1) } : x)))); });
   $('#clearOwned').hidden = !S.owned.length;
+  // Left over from before Auto looked. They are not used for your kit or selling until Auto sees them.
+  const old = S.owned.some((o) => o.at?.length) ? S.owned.filter((o) => !o.ok && !o.at?.length) : [];
+  $('#oldItems').hidden = !old.length;
+  $('#oldItems').replaceChildren(el('p', {}, `${old.length} item${old.length === 1 ? ' is' : 's are'} from an older scan and Auto has not seen ${old.length === 1 ? 'it' : 'them'} yet, so ${old.length === 1 ? 'it is' : 'they are'} left out of your kit: ${old.slice(0, 5).map((o) => o.name).join(', ')}${old.length > 5 ? ` and ${old.length - 5} more` : ''}. Scroll your stash to the bottom once to check.`),
+    el('button', { onclick: guard(() => setOwned(S.owned.filter((o) => !old.includes(o)))) }, 'Remove these'));
   if (!info) return;
   const inRaid = $('#inRaid').checked, k = await app.kit(inRaid);
+  const where = (x) => { const at = S.owned.find((o) => o.id === x.id)?.at || []; const p = at.find((a) => a.p === 'worn') || at[0]; return !x.own ? '' : !p ? 'Have it' : p.p === 'worn' ? 'On you' : p.p === 'stash' ? 'In your stash' : 'In a case'; };
   $('#kitList').replaceChildren(...k.kit.map((x) => el('li', {}, el('span', { class: 'slot' }, x.slot), icon(x.icon),
     el('span', { class: 'grow' }, x.count > 1 ? `${x.count} × ${x.name}` : x.name, x.note && el('small', {}, x.note)),
-    x.need ? el('span', { class: 'buy' }, x.own ? `Buy ${x.need}` : 'Buy') : el('span', { class: 'dim' }, 'Have it'))));
+    x.need ? el('span', { class: 'buy' }, x.own ? `Buy ${x.need}` : 'Buy') : el('span', { class: 'dim' }, where(x)))));
   $('#lostKit').hidden = !k.kit.some((x) => x.own);
   $('#lostKit').onclick = guard(async () => { await change(k.kit.filter((x) => x.own).map((x) => ({ ...x, count: x.own })), -1); say('Took that kit out of your stash. Here is the next best one.'); });
   $('#missing').hidden = !k.missing.length;
@@ -210,7 +217,7 @@ const findHits = guard(async () => {
   if (q !== $('#addItem').value) return;
   $('#hits').replaceChildren(...hits.map((h) => el('button', { onclick: guard(async () => {
     $('#addItem').value = ''; $('#hits').replaceChildren();
-    if (!S.owned.some((o) => o.id === h.id)) await setOwned([{ ...h, count: 1, sure: true }, ...S.owned]);
+    if (!S.owned.some((o) => o.id === h.id)) await setOwned([{ ...h, count: 1, sure: true, ok: true }, ...S.owned]);
   }) }, icon(h.icon), h.name)));
 });
 

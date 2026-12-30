@@ -64,6 +64,25 @@ function scrollBar(px, width, height) {
   return null;
 }
 
+// Where the gear on your character is shown, as [x, y, width, height] in shares of the screen height.
+const SLOTS = [[0.06, 0.155, 0.118, 0.117], [0.23, 0.155, 0.118, 0.117], [0.402, 0.155, 0.117, 0.117], [0.23, 0.31, 0.118, 0.117], [0.402, 0.31, 0.117, 0.117],
+  [0.06, 0.465, 0.288, 0.117], [0.06, 0.62, 0.288, 0.117], [0.402, 0.465, 0.117, 0.117]];
+const PACK = [0.607, 0.14, 0.51, 0.72]; // rig, pockets, backpack and pouch
+const GEAR = { width: 113, height: 87 }; // The picture to compare has one dot per 0.01 of the screen height.
+// Did the gear change? Your character moves behind the slots, so small changes do not count.
+// On real pictures the same gear differs by up to 0.05 of a slot, and two dark guns by 0.11.
+function gearChanged(a, b) {
+  if (!a || !b) return !!b;
+  const part = ([x, y, w, h]) => {
+    let n = 0, all = 0;
+    for (let j = Math.round(y * 100); j < Math.round((y + h) * 100); j++) for (let i = Math.round(x * 100); i < Math.round((x + w) * 100); i++) {
+      all++; if (Math.abs(a[j * GEAR.width + i] - b[j * GEAR.width + i]) > 16) n++;
+    }
+    return n / all;
+  };
+  return SLOTS.some((s) => part(s) > 0.07) || part(PACK) > 0.004;
+}
+
 // Is this the same menu bar as one seen before? Both are small grey copies of the top of the screen.
 function sameStrip(a, b) {
   if (a.length !== b.length) return false;
@@ -72,4 +91,4 @@ function sameStrip(a, b) {
   return n / a.length < 0.04; // Real screens with another tab open differ by 0.07 to 0.3.
 }
 
-module.exports = { lookAt, scrollBar, sameStrip };
+module.exports = { lookAt, scrollBar, sameStrip, gearChanged, GEAR };

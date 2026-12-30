@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { applyReading, applyTasks } = require('../src/stash');
+const { applyReading, applyTasks, trusted } = require('../src/stash');
 
 const TOP = 0.0736, TRACK = 0.7958;
 const bar = (from) => [TOP + from * TRACK / 3, TOP + (from + 1) * TRACK / 3]; // A stash three screens long.
@@ -37,4 +37,11 @@ test('quests: finished ones leave only when the whole list was seen', () => {
   assert.deepEqual(applyTasks(['a', 'b'], [], ['b', 'c'], [], tasks, true), { added: ['c'], removed: ['a'], active: ['b', 'c'], finished: ['a'] });
   assert.deepEqual(applyTasks(['a', 'b'], [], ['c'], [], tasks, false).active, ['a', 'b', 'c']);
   assert.deepEqual(applyTasks(['a', 'b'], [], ['c'], ['Debutt'], tasks, true).removed, ['b'], 'a name it could not read is not a finished quest');
+});
+
+test('old items Auto has not seen are not used, but ones you add yourself are', () => {
+  const old = [{ id: 'oldgun', name: 'oldgun', count: 1 }, { id: 'gun', name: 'gun', count: 1 }];
+  const r = applyReading(old, [see('gun', 0, 0.2)], [{ bar: bar(0) }]);
+  assert.deepEqual(trusted([...r.owned, { id: 'bought', count: 1, ok: true }]).map((o) => o.id), ['gun', 'bought']);
+  assert.equal(trusted(old).length, 2, 'without Auto everything counts');
 });

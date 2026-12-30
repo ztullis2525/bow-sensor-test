@@ -102,8 +102,10 @@ function buildKit(items, owned, opts = {}) {
     return best;
   };
   const better = (list) => top(list.filter(Boolean), (p) => p.score);
-  let set = better(mine('weapon').map((g) => plan(g, 0)));
-  if (!set && !inRaid) {
+  // A gun it could not read clearly is used only when there is no other.
+  const unsure = new Set(owned.filter((o) => o.sure === false).map((o) => o.id)), guns = mine('weapon'), clear = guns.filter((g) => !unsure.has(g.id));
+  let set = better(clear.map((g) => plan(g, 0))) || (clear.length ? null : better(guns.map((g) => plan(g, 0))));
+  if (!set && !inRaid && !guns.length) {
     set = better(ofKind('weapon').map((g) => {
       const o = offer(g);
       return o && o.rub <= budget * 0.5 ? plan(g, o.rub) : null;
@@ -115,7 +117,7 @@ function buildKit(items, owned, opts = {}) {
     else if (set.gun.mags.length) { kit[kit.length - 1].note = 'Check that it has a magazine in it'; missing.push('Spare magazines'); }
     take('Ammo', set.ammo, set.rounds, `${set.ammo.pen} penetration, ${set.ammo.damage}${set.ammo.pellets > 1 ? ` x ${set.ammo.pellets}` : ''} damage`);
   } else {
-    const gun = top(mine('weapon'), gunScore);
+    const gun = top(clear.length ? clear : guns, gunScore);
     if (gun) { take('Weapon', gun, 1, 'No usable ammo and magazine found for this gun'); missing.push('Magazines', 'Ammo'); }
     else missing.push('Weapon');
   }

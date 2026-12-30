@@ -39,7 +39,7 @@ function applyReading(owned, found, pics, { seen = [], whole = false, lower = fa
   for (const f of found) {
     let o = byId.get(f.id);
     if (!o) { o = { id: f.id, name: f.name, icon: f.icon, at: [], loose: 0 }; byId.set(f.id, o); list.push(o); }
-    o.sure = f.sure;
+    o.sure = f.sure; o.ok = true;
     const span = spans[f.pic] || (whole ? { from: f.pic } : null);
     if (f.place === 'stash' && !span) { unplaced.set(f.id, (unplaced.get(f.id) || 0) + f.count); continue; }
     const v = f.place === 'stash' ? span.from + Math.min(1, Math.max(0, (f.y - TOP) / TRACK)) : 0;
@@ -60,6 +60,12 @@ function applyReading(owned, found, pics, { seen = [], whole = false, lower = fa
   return { owned: next, added: diff(now, was), removed: diff(was, now), all, spans: clear };
 }
 
+// Leaves out what is left over from before Auto looked, and has not been seen since. ok means it was seen, or you added it yourself.
+function trusted(owned) {
+  if (!owned.some((o) => o.at?.length)) return owned;
+  return owned.map((o) => (o.ok ? o : { ...o, count: (o.at || []).reduce((s, a) => s + a.n, 0) })).filter((o) => o.count > 0);
+}
+
 // The same for quests. Quests leave the list only when the whole list of side quests was in view.
 function applyTasks(active, finished, foundIds, unknown, tasks, whole) {
   const on = new Set(active), here = new Set(foundIds), name = new Map(tasks.map((t) => [t.id, t.name]));
@@ -69,4 +75,4 @@ function applyTasks(active, finished, foundIds, unknown, tasks, whole) {
   return { added, removed, active: [...active.filter((id) => !off.has(id)), ...added], finished: [...new Set([...finished.filter((id) => !here.has(id)), ...removed])] };
 }
 
-module.exports = { applyReading, applyTasks, spanOf, coversAll };
+module.exports = { applyReading, trusted, applyTasks, spanOf, coversAll };

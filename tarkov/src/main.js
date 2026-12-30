@@ -10,8 +10,8 @@ const { matchItem, matchTask } = require('./match');
 const { spawn } = require('child_process');
 const { readShots, claudeStatus, findClaude } = require('./vision');
 const { createScan, difference } = require('./scan');
-const { lookAt, scrollBar, sameStrip } = require('./screens');
-const { applyReading, applyTasks } = require('./stash');
+const { lookAt, scrollBar, sameStrip, GEAR } = require('./screens');
+const { applyReading, applyTasks, trusted } = require('./stash');
 const { createAuto } = require('./auto');
 const { questMap } = require('./questmap');
 const { guns, ammoFor } = require('./ammo');
@@ -125,6 +125,7 @@ function autoLook(img) {
   // Watch the stash itself, or the task list. The turning character on the left does not count.
   const area = look.screen === 'tasks' ? [0, 0.1, 1.15, 0.8] : [s.width / s.height - 0.61, 0.07, 0.585, 0.8];
   const [x, y, w, h] = area.map((v) => Math.round(v * s.height)), left = Math.max(0, x);
+  if (look.screen === 'stash') look = { ...look, gear: greyOf(small.crop({ x: 0, y: 0, width: Math.min(s.width, 814), height: 626 }), GEAR) };
   return { look, strip, small, grey: greyOf(small.crop({ x: left, y, width: Math.min(w, s.width - left), height: h }), { width: 120, height: 160 }) };
 }
 const isBlack = (img) => { const g = greyOf(img, { width: 32, height: 18 }); return g.reduce((a, b) => a + b, 0) / g.length < 2; };
@@ -161,7 +162,7 @@ async function watchScreen() {
 
       if (black > 5) tellAuto('Auto only sees a black screen. In Tarkov, open Settings, then Graphics, and set the screen mode to Borderless.', 'bad');
       else if (now === 'stash') tellAuto('Auto sees your stash.', 'good');
-      else if (now === 'tasks') tellAuto('Auto sees your task list.', 'good');
+      else if (now === 'tasks') tellAuto('Auto sees your tasks. Click Side to show your quests.', 'good');
       else if (!open) tellAuto('Auto is on, but it cannot find Tarkov running yet.');
       else tellAuto('Auto is on. In Tarkov, click Character to show your stash, or open your Tasks.');
 
@@ -191,7 +192,7 @@ const need = () => { if (!game) throw new Error('Game data has not loaded yet. P
 // What each trade is worth, holding back what your current quests still need.
 const trades = () => {
   const { now } = questItems(myTasks(), state.active, { finished: state.finished, done: state.done, traders: state.traders });
-  return tradeList(need(), state.owned, { traders: state.traders, hideout: state.stations, keep: new Map([...now].map(([id, n]) => [id, n.count])) });
+  return tradeList(need(), trusted(state.owned), { traders: state.traders, hideout: state.stations, keep: new Map([...now].map(([id, n]) => [id, n.count])) });
 };
 
 // Some tasks come in a USEC and a BEAR version.
@@ -206,15 +207,15 @@ const api = {
     return { fetched: loaded.fetched, stale: loaded.stale, traders: game.traders, stations: game.stations };
   },
   sell: (o) => sellList(need().items, o),
-  kit: (inRaid) => buildKit(need().items, state.owned, { traders: state.traders, budget: state.budget, inRaid }),
+  kit: (inRaid) => buildKit(need().items, trusted(state.owned), { traders: state.traders, budget: state.budget, inRaid }),
   questMap: (id) => questMap(id, myTasks(), game.maps, state.active, state.done),
   mapList: () => { const got = new Map(); for (const m of need().maps) { const p = place(m.id); if (m.id === p && m.dots.length > 20) got.set(p, m.name); } return [...got].map(([id, name]) => ({ id, name })); },
-  guns: () => guns(need().items, state.owned),
-  ammo: (gun) => ammoFor(need(), gun, state.owned, { traders: state.traders, hideout: state.stations }),
+  guns: () => guns(need().items, trusted(state.owned)),
+  ammo: (gun) => ammoFor(need(), gun, trusted(state.owned), { traders: state.traders, hideout: state.stations }),
   trades(o) { const got = pickTrades(trades(), o); return { total: got.length, list: got.slice(0, 100) }; },
   space() {
-    const { kit } = buildKit(need().items, state.owned, { inRaid: true });
-    const r = makeSpace({ items: game.items, owned: state.owned, tasks: myTasks(), active: state.active, finished: state.finished, traders: state.traders, done: state.done,
+    const { kit } = buildKit(need().items, trusted(state.owned), { inRaid: true });
+    const r = makeSpace({ items: game.items, owned: trusted(state.owned), tasks: myTasks(), active: state.active, finished: state.finished, traders: state.traders, done: state.done,
       hideout: game.hideout, kit, season: state.mode === 'pvp-season' });
     const better = betterThanSelling(trades());
     for (const x of r.sell.flatMap((s) => s.items)) {
@@ -301,9 +302,10 @@ const api = {
     if (job === 'tasks') {
       const found = [];
       for (const n of got.tasks) { const t = matchTask(n, myTasks()); if (t) found.push(t.id); else unknown.push(n); }
-      const r = applyTasks(state.active, state.finished, found, unknown, game.tasks, got.whole && got.section !== 'other');
+      const r = applyTasks(state.active, state.finished, found, unknown, game.tasks, got.whole);
+      const story = !got.sections.includes('side') && !got.sections.includes('all');
       const names = (l) => l.map((id) => game.tasks.find((t) => t.id === id)?.name).filter(Boolean);
-      return { active: r.active, finished: r.finished, added: names(r.added), removed: names(r.removed), count: found.length, unknown, whole: got.whole && got.section !== 'other' };
+      return { active: r.active, finished: r.finished, added: names(r.added), removed: names(r.removed), count: found.length, unknown, story };
     }
     const found = [];
     for (const g of got.items) {
@@ -314,7 +316,7 @@ const api = {
     }
     if (how.loot) {
       const owned = new Map(state.owned.map((o) => [o.id, { ...o }]));
-      for (const f of found) { const o = owned.get(f.id); if (o) o.count += f.count; else owned.set(f.id, { id: f.id, name: f.name, icon: f.icon, count: f.count, sure: f.sure }); }
+      for (const f of found) { const o = owned.get(f.id); if (o) o.count += f.count; else owned.set(f.id, { id: f.id, name: f.name, icon: f.icon, count: f.count, sure: f.sure, ok: true }); }
       return { owned: [...owned.values()], added: found.map((f) => ({ name: f.name, n: f.count })), removed: [], count: found.length, unknown };
     }
     const where = pics.map((p, i) => ({ bar: p.bar, covered: got.covered.includes(i + 1) }));

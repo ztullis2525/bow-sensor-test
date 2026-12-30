@@ -27,7 +27,9 @@ function matchItem({ label, fullName, kind }, items) {
     const short = l && s0 === l ? 1 : l.length > 4 && s0.startsWith(l) ? 0.9 : similarity(label, it.shortName) * 0.75;
     const full = similarity(fullName, it.name);
     let s = short * 0.6 + full * 0.4;
-    if (full === 1) s = Math.max(s, 0.85); // The full name says it all, even if the label was cut off.
+    // The name printed on the item beats the reader's guess. The guess only settles names that several items share.
+    if (short === 1 && l.length > 1) s = 0.9 + full * 0.09;
+    else if (full === 1) s = Math.max(s, 0.85); // The full name says it all, even if the label was cut off.
     if (kind && it.kind === kind) s += 0.1;
     if (s > score) { score = s; best = it; }
   }

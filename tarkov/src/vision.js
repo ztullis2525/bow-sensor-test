@@ -14,7 +14,7 @@ const JOBS = {
 List every item you can identify, worn, in containers and in the stash.
 - label: the short name exactly as printed on the item's cell. Empty if none is readable.
 - Text on a small coloured tag at a cell's left is a name the player typed for a case. Ignore it, and use the printed name at the right.
-- fullName: the item's full English name as the game writes it.
+- fullName: the item's full English name as the game writes it. Go by the printed name, not by what the picture looks like.
 - Go cell by cell, left to right and top to bottom, with one entry per cell. An item covering several squares is one cell. Two cells of the same item are two entries.
 - count: the stack number printed on that one cell, or 1 if there is none.
 - The pictures are in the order they were taken. If two disagree about the same spot, trust the later one.
@@ -30,11 +30,12 @@ covered: the numbers of the pictures where a window, tooltip or menu hides part 
   },
   tasks: {
     prompt: `These are Escape from Tarkov screenshots of a player's task list.
+The character's task screen has sections, such as Story, Side and Operational. When any picture shows Side, use only the Side pictures and ignore the others.
 List the name of every task shown as active or in progress, exactly as written, including any "Part 1" style number.
 Leave out tasks shown as completed, failed, locked, or available but not yet accepted.
-section: which list is open. "side" for the character's list of side tasks, "all" for one list with every active task, "other" for story, operational (daily) or one trader's tasks.
-whole: true only if you can tell that no active task of that list is missing from the pictures: no search or filter is on, and there is no scroll bar, or both its top and its bottom position are shown. If unsure, false.`,
-    schema: obj({ tasks: { type: 'array', items: { type: 'string' } }, section: { type: 'string', enum: ['side', 'all', 'other'] }, whole: { type: 'boolean' } }),
+sections: every section shown in the pictures. "side" for the character's list of side tasks, "all" for one list with every active task, "other" for story, operational (daily) or one trader's tasks.
+whole: true only if Side, or a list with every active task, is shown, and you can tell that no active task of that list is missing from the pictures: no search or filter is on, and there is no scroll bar, or both its top and its bottom position are shown. If unsure, false.`,
+    schema: obj({ tasks: { type: 'array', items: { type: 'string' } }, sections: { type: 'array', items: { type: 'string', enum: ['side', 'all', 'other'] } }, whole: { type: 'boolean' } }),
   },
 };
 

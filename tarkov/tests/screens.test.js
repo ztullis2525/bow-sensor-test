@@ -59,3 +59,14 @@ test('Auto does not mix the old look of a list with the new one', () => {
   for (let t = 350; t < 60000; t += 350) { const r = auto.add(look, page(t < 25000 ? 1 : 2), t); if (r.read) reads.push(r.read.ids.length); }
   assert.deepEqual(reads, [1, 1]);
 });
+
+test('Auto looks again when the gear on your character changes, not when the character moves', () => {
+  const auto = createAuto(), top = stash(0.074, 0.35), gear = new Array(113 * 87).fill(20);
+  const put = (x0, x1, y0, y1, to = 45) => gear.map((v, i) => { const x = i % 113, y = Math.floor(i / 113); return x >= x0 && x < x1 && y >= y0 && y < y1 ? to : v; });
+  const a = play(auto, [[{ ...top, gear }, page(1)]]);
+  assert.equal(a.reads.length, 1);
+  const b = play(auto, [[{ ...top, gear: put(20, 30, 20, 80, 32) }, page(1)]], a.now); // The dim figure behind the slots.
+  assert.equal(b.reads.length, 0);
+  const c = play(auto, [[{ ...top, gear: put(8, 32, 48, 57) }, page(1)]], b.now); // Another gun on the sling.
+  assert.deepEqual(c.reads.map((r) => r.ids.length), [1]);
+});
